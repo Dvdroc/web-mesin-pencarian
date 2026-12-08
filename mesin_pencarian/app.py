@@ -43,7 +43,9 @@ mesin = Mesin(docs)
 
 
 def load_queries():
-    with (BASE / "resources" / "queries.csv").open(encoding="utf-8-sig", newline="") as f:
+    with (BASE / "resources" / "queries.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as f:
         rows = list(csv.DictReader(f))
     out = []
     for r in rows:  # lewati query yang tidak menghasilkan apa-apa pada korpus ini

@@ -2,6 +2,7 @@
 
 Pemakaian:  python siapkan_data.py FOLDER_NIPS [JUMLAH]      (JUMLAH bawaan 1000)
 """
+
 import csv
 import sys
 from collections import defaultdict
@@ -24,11 +25,23 @@ def main(folder, limit=1000):
         for row in csv.DictReader(f):
             title = (row.get("title") or "").strip()
             abstract = (row.get("abstract") or "").strip()
-            if not title or len(abstract.split()) < 10 or "abstract missing" in abstract.lower():
+            if (
+                not title
+                or len(abstract.split()) < 10
+                or "abstract missing" in abstract.lower()
+            ):
                 continue
-            authors = (row.get("authors") or "").strip() or "; ".join(a for a in by_paper.get(row.get("id", ""), []) if a)
-            out.append({"title": title, "authors": authors, "year": (row.get("year") or "").strip(),
-                        "abstract": " ".join(abstract.split())})
+            authors = (row.get("authors") or "").strip() or "; ".join(
+                a for a in by_paper.get(row.get("id", ""), []) if a
+            )
+            out.append(
+                {
+                    "title": title,
+                    "authors": authors,
+                    "year": (row.get("year") or "").strip(),
+                    "abstract": " ".join(abstract.split()),
+                }
+            )
             if len(out) >= limit:
                 break
     Path("data").mkdir(exist_ok=True)

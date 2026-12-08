@@ -3,6 +3,7 @@
 Jalankan lokal:  python app.py      lalu buka http://127.0.0.1:5000
 Variabel lingkungan (opsional): SECRET_KEY, ADMIN_KEY, DATA_DIR (bawaan ./data)
 """
+
 import csv
 import hashlib
 import hmac
@@ -13,12 +14,20 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, abort, redirect, render_template_string, request, send_file, session, url_for
-
+from flask import (
+    Flask,
+    abort,
+    redirect,
+    render_template_string,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 from mesin import Mesin, load_corpus
 
 BASE = Path(__file__).resolve().parent
-DATA_DIR = Path(os.environ.get("DATA_DIR", BASE / "data"))
+DATA_DIR = BASE / "resources" / "data"
 DATA_DIR.mkdir(exist_ok=True)
 K_EVAL = 5
 ADMIN_KEY = os.environ.get("ADMIN_KEY", "")  # kosong = halaman admin dimatikan
@@ -34,11 +43,13 @@ mesin = Mesin(docs)
 
 
 def load_queries():
-    with (BASE / "queries.csv").open(encoding="utf-8-sig", newline="") as f:
+    with (BASE / "resources" / "queries.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     out = []
     for r in rows:  # lewati query yang tidak menghasilkan apa-apa pada korpus ini
-        if mesin.search(r["query"], K_EVAL, "tfidf") or mesin.search(r["query"], K_EVAL, "bm25f"):
+        if mesin.search(r["query"], K_EVAL, "tfidf") or mesin.search(
+            r["query"], K_EVAL, "bm25f"
+        ):
             out.append(r)
     return out
 
@@ -68,7 +79,9 @@ BASE_HTML = """<!doctype html><html lang="id"><head><meta charset="utf-8">
 
 def page(title, template, **ctx):
     body = render_template_string(template, **ctx)
-    return render_template_string(BASE_HTML, title=title, css=CSS, demo=IS_DEMO, body=body)
+    return render_template_string(
+        BASE_HTML, title=title, css=CSS, demo=IS_DEMO, body=body
+    )
 
 
 def csv_safe(text):
@@ -87,8 +100,15 @@ def append_rows(path, header, rows):
 
 def view(doc_id, score=None):
     d = docs[doc_id - 1]
-    return {"id": doc_id, "title": d["title"], "authors": d["authors"], "year": d["year"],
-            "abstract": d["abstract"], "snippet": " ".join(d["abstract"].split())[:250], "score": score}
+    return {
+        "id": doc_id,
+        "title": d["title"],
+        "authors": d["authors"],
+        "year": d["year"],
+        "abstract": d["abstract"],
+        "snippet": " ".join(d["abstract"].split())[:250],
+        "score": score,
+    }
 
 
 # ---------- pencarian bebas ----------
@@ -122,7 +142,9 @@ def beranda():
     if metode not in ("tfidf", "bm25f"):
         metode = "bm25f"
     hasil = [view(i, s) for i, s in mesin.search(q, 10, metode)] if q else []
-    return page("Mesin pencari makalah", HOME, q=q, metode=metode, hasil=hasil, n=len(docs))
+    return page(
+        "Mesin pencari makalah", HOME, q=q, metode=metode, hasil=hasil, n=len(docs)
+    )
 
 
 # ---------- penilaian responden ----------
@@ -197,7 +219,14 @@ def nilai_daftar():
     rid = session.get("rid")
     if not rid:
         return page("Penilaian", LOGIN, error=None)
-    return page("Pilih query", DAFTAR, rid=rid, queries=QUERIES, done=selesai(rid), pesan=request.args.get("pesan"))
+    return page(
+        "Pilih query",
+        DAFTAR,
+        rid=rid,
+        queries=QUERIES,
+        done=selesai(rid),
+        pesan=request.args.get("pesan"),
+    )
 
 
 @app.route("/nilai/masuk", methods=["POST"])
@@ -231,11 +260,16 @@ def nilai_query(qid):
 
     hasil = {m: mesin.search(q["query"], K_EVAL, m) for m in ("tfidf", "bm25f")}
     pool_ids = sorted({i for m in hasil.values() for i, _ in m})
-    random.Random(f"{rid}|{qid}").shuffle(pool_ids)  # urutan acak, stabil untuk responden yang sama
+    random.Random(f"{rid}|{qid}").shuffle(
+        pool_ids
+    )  # urutan acak, stabil untuk responden yang sama
     pool = [view(i) for i in pool_ids]
     kiri = tampil_A_adalah(rid)
     kanan = "tfidf" if kiri == "bm25f" else "bm25f"
-    lists = [("A", [view(i) for i, _ in hasil[kiri]]), ("B", [view(i) for i, _ in hasil[kanan]])]
+    lists = [
+        ("A", [view(i) for i, _ in hasil[kiri]]),
+        ("B", [view(i) for i, _ in hasil[kanan]]),
+    ]
 
     error, sel = None, {}
     if request.method == "POST":
@@ -246,18 +280,47 @@ def nilai_query(qid):
             error = "Pilih daftar yang lebih membantu."
         else:
             pilihan = sel["pref"]
-            if pilihan in ("A", "B"):  # simpan dengan pemetaan tetap: A = TF-IDF, B = BM25F
+            if pilihan in (
+                "A",
+                "B",
+            ):  # simpan dengan pemetaan tetap: A = TF-IDF, B = BM25F
                 dipilih = kiri if pilihan == "A" else kanan
                 pilihan = "A" if dipilih == "tfidf" else "B"
             waktu = datetime.now().isoformat(timespec="seconds")
             with LOCK:
                 if qid in selesai(rid):
-                    return redirect(url_for("nilai_daftar", pesan="Query itu sudah Anda nilai."))
-                append_rows(JUDGMENTS, ["respondent_id", "query_id", "doc_id", "relevance"],
-                            [(rid, qid, i, sel[f"rel_{i}"]) for i in pool_ids])
-                append_rows(PREFS, ["respondent_id", "query_id", "preference", "tampil_sebagai_A", "alasan", "waktu"],
-                            [(rid, qid, pilihan, kiri, csv_safe(sel.get("alasan", ""))[:500], waktu)])
-            return redirect(url_for("nilai_daftar", pesan="Penilaian tersimpan. Terima kasih!"))
+                    return redirect(
+                        url_for("nilai_daftar", pesan="Query itu sudah Anda nilai.")
+                    )
+                append_rows(
+                    JUDGMENTS,
+                    ["respondent_id", "query_id", "doc_id", "relevance"],
+                    [(rid, qid, i, sel[f"rel_{i}"]) for i in pool_ids],
+                )
+                append_rows(
+                    PREFS,
+                    [
+                        "respondent_id",
+                        "query_id",
+                        "preference",
+                        "tampil_sebagai_A",
+                        "alasan",
+                        "waktu",
+                    ],
+                    [
+                        (
+                            rid,
+                            qid,
+                            pilihan,
+                            kiri,
+                            csv_safe(sel.get("alasan", ""))[:500],
+                            waktu,
+                        )
+                    ],
+                )
+            return redirect(
+                url_for("nilai_daftar", pesan="Penilaian tersimpan. Terima kasih!")
+            )
     return page("Nilai query", FORM, q=q, pool=pool, lists=lists, error=error, sel=sel)
 
 
@@ -284,7 +347,11 @@ def admin_rekap():
     if JUDGMENTS.exists():
         with JUDGMENTS.open(encoding="utf-8-sig", newline="") as f:
             rids = {r["respondent_id"] for r in csv.DictReader(f)}
-    return page("Rekap", "<h1>Rekap</h1><p>Responden yang sudah menyimpan penilaian: <b>{{ n }}</b> (target minimal 20).</p>", n=len(rids))
+    return page(
+        "Rekap",
+        "<h1>Rekap</h1><p>Responden yang sudah menyimpan penilaian: <b>{{ n }}</b> (target minimal 20).</p>",
+        n=len(rids),
+    )
 
 
 if __name__ == "__main__":

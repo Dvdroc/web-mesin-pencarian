@@ -5,6 +5,7 @@ Pemakaian:  python unduh_data.py [TAHUN] [JUMLAH]
   JUMLAH  banyak makalah yang diambil secara acak (bawaan 1000)
 Butuh:  pip install datasets     (sudah ada di Google Colab)
 """
+
 import csv
 import random
 import sys
@@ -23,16 +24,30 @@ def tulis_corpus(rows, limit=1000, seed=42, folder="data"):
         if isinstance(authors, str):
             authors = [authors]
         authors = "; ".join(" ".join(a.split()) for a in authors if a and a.strip())
-        if not title or len(abstract.split()) < 10 or "abstract missing" in abstract.lower():
+        if (
+            not title
+            or len(abstract.split()) < 10
+            or "abstract missing" in abstract.lower()
+        ):
             continue
         if title.lower() in seen:
             continue
         seen.add(title.lower())
-        kandidat.append({"title": title, "authors": authors, "year": str(tahun), "abstract": abstract})
+        kandidat.append(
+            {
+                "title": title,
+                "authors": authors,
+                "year": str(tahun),
+                "abstract": abstract,
+            }
+        )
     random.Random(seed).shuffle(kandidat)  # sampel acak agar topik beragam
     kandidat = kandidat[:limit]
     Path(folder).mkdir(exist_ok=True)
-    for nama in ("corpus.csv", "papers.csv"):  # papers.csv dipakai MODE="folder" di notebook
+    for nama in (
+        "corpus.csv",
+        "papers.csv",
+    ):  # papers.csv dipakai MODE="folder" di notebook
         with open(Path(folder) / nama, "w", encoding="utf-8-sig", newline="") as f:
             w = csv.DictWriter(f, fieldnames=KOLOM)
             w.writeheader()
@@ -42,9 +57,12 @@ def tulis_corpus(rows, limit=1000, seed=42, folder="data"):
 
 def main(tahun_arg="2024", limit=1000):
     from datasets import load_dataset  # pip install datasets
+
     rows = []
     for tahun in tahun_arg.split(","):
-        ds = load_dataset(f"NeurIPSConference/NeurIPS{tahun.strip()}-papers", split="train")
+        ds = load_dataset(
+            f"NeurIPSConference/NeurIPS{tahun.strip()}-papers", split="train"
+        )
         rows.extend((tahun.strip(), dict(r)) for r in ds)
         print(f"NeurIPS {tahun}: {len(ds)} makalah diunduh.")
     n = tulis_corpus(rows, limit)
@@ -52,4 +70,7 @@ def main(tahun_arg="2024", limit=1000):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "2024", int(sys.argv[2]) if len(sys.argv) > 2 else 1000)
+    main(
+        sys.argv[1] if len(sys.argv) > 1 else "2024",
+        int(sys.argv[2]) if len(sys.argv) > 2 else 1000,
+    )

@@ -5,8 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "datasets>=5.2.0",
-    "flask>=3.0",
+    "kagglehub>=1.0.3",
+    "nltk>=3.10.4",
+    "pandas>=3.1.2",
+    "pyside6>=6.12.1",
+    "tqdm>=4.70.1",
+    "win32mica>=3.0",
 ]
 
 [dependency-groups]

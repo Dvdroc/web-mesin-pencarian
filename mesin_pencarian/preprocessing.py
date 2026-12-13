@@ -5,10 +5,15 @@ import unicodedata
 import kagglehub
 import nltk
 import pandas as pd
-from constant import dataset_path, processed_data_path, stopword_path
+from constant import (
+    dataset_path,
+    merged_dataset_path,
+    processed_data_path,
+    stopword_path,
+)
 from nltk.stem import WordNetLemmatizer
 from nltk.tokenize import word_tokenize
-from tqdm import tqdm
+from tqdm.auto import tqdm
 
 
 class PrePorcessing:
@@ -102,31 +107,21 @@ class PrePorcessing:
 
         df_papers = pd.read_csv(os.path.join(dataset_path, "papers.csv"))
         df_papers = df_papers.drop(columns=["event_type", "pdf_name", "paper_text"])
-        tqdm.pandas(desc="Process Title")
-        df_papers["title"] = df_papers["title"].progress_apply(self.text_preprocessing)
-        tqdm.pandas(desc="Process Abstract")
-        df_papers["abstract"] = df_papers["abstract"].progress_apply(
-            self.text_preprocessing
-        )
+        df_papers = df_papers[df_papers["abstract"] != "Abstract Missing"]
 
         df_authors = pd.read_csv(os.path.join(dataset_path, "authors.csv"))
-        tqdm.pandas(desc="Process Author")
-        df_authors["name"] = df_authors["name"].progress_apply(
-            self.text_preprocessing, remove_stopword_lemmatize=False
-        )
 
         df_paper_authors = pd.read_csv(os.path.join(dataset_path, "paper_authors.csv"))
         df_paper_authors = df_paper_authors.drop(columns="id")
         df_paper_authors = (
             df_paper_authors.groupby("paper_id")["author_id"].apply(list).reset_index()
         )
+
+        # Merged dataset
         author_data = dict(zip(df_authors["id"], df_authors["name"]))
         df_paper_authors["author_id"] = df_paper_authors["author_id"].apply(
             lambda author_list: [
-                data
-                for author in author_list
-                if author in author_data
-                for data in author_data[author]
+                author_data[author] for author in author_list if author in author_data
             ]
         )
         df_paper_authors = pd.merge(
@@ -137,5 +132,24 @@ class PrePorcessing:
             how="left",
         )
         df_paper_authors = df_paper_authors.drop(columns="paper_id")
+        df_paper_authors = df_paper_authors.drop(columns="id")
+        df_paper_authors = df_paper_authors.rename(columns={"author_id": "author"})
+        df_paper_authors = df_paper_authors.dropna()
+        df_paper_authors.to_parquet(merged_dataset_path)
 
-        df_paper_authors.to_csv(processed_data_path)
+        # Proses dataset
+        df_paper_authors["author"] = df_paper_authors["author"].str.join(" ")
+        tqdm.pandas(desc="Process Title")
+        df_paper_authors["title"] = df_paper_authors["title"].progress_apply(
+            self.text_preprocessing
+        )
+        tqdm.pandas(desc="Process Abstract")
+        df_paper_authors["abstract"] = df_paper_authors["abstract"].progress_apply(
+            self.text_preprocessing
+        )
+        tqdm.pandas(desc="Process Author")
+        df_paper_authors["author"] = df_paper_authors["author"].progress_apply(
+            self.text_preprocessing, remove_stopword_lemmatize=False
+        )
+
+        df_paper_authors.to_parquet(processed_data_path)

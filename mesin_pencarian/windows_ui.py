@@ -1,6 +1,6 @@
-from dataclasses import dataclass
-
 import win32mica
+from constant import DatasetItem
+from cosine_similarity import CosineSimilarity
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
@@ -13,12 +13,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-
-@dataclass
-class SearchResult:
-    title: str
-    published_date: str
 
 
 class WindowsUI(QMainWindow):
@@ -61,24 +55,25 @@ class WindowsUI(QMainWindow):
         results_layout.setSpacing(8)
         results_widget.setLayout(results_layout)
 
-        search_results_list = [
-            SearchResult(
-                title="Judul, Lorem Ipsum Dolor Sit Amet Ut enim ad minim veniam",
-                published_date="01 Januari 2001",
-            ),
-            SearchResult(
-                title="The Landlord's Game Reimagined: A Hybrid Digital Boardgame to Improve Financial Literacy",
-                published_date="01 Januari 2001",
-            ),
-        ]
+        search_results_list: list[DatasetItem] = []
 
-        for search_result in search_results_list:
-            results_layout.addWidget(
-                self.search_result_card(
-                    title=search_result.title,
-                    published_date=search_result.published_date,
+        def input_change_event():
+            """Get search results based on input text."""
+            nonlocal search_results_list
+
+            search_results_list = []
+            search_results_list = CosineSimilarity().search(input.text())
+
+            for search_result in search_results_list:
+                print(search_result)
+                results_layout.addWidget(
+                    self.search_result_card(
+                        title=search_result.title,
+                        published_date=search_result.year,
+                    )
                 )
-            )
+
+        input.editingFinished.connect(input_change_event)
 
     def search_result_card(self, title: str, published_date: str) -> QPushButton:
         """Prefab for search result card."""
@@ -98,7 +93,9 @@ class WindowsUI(QMainWindow):
             "border-width: 1px; border-color: rgba(255, 255, 255, 40); border-style: solid; border-radius: 8px"
         )
         icon.setPixmap(icon_glyph.pixmap(32, 32))
-        layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(
+            icon, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignCenter
+        )
 
         detail_widget = QWidget()
         detail_widget.setSizePolicy(
@@ -112,7 +109,9 @@ class WindowsUI(QMainWindow):
 
         title_label = QLabel()
         title_label.setWordWrap(True)
-        title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        title_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         title_label.setText(title)
         title_font = title_label.font()
         title_font.setPointSize(12)
@@ -123,7 +122,7 @@ class WindowsUI(QMainWindow):
         published_date_font = published_date_label.font()
         published_date_font.setPointSize(7)
         published_date_label.setFont(published_date_font)
-        published_date_label.setText(published_date)
+        published_date_label.setText(f"{published_date}")
         published_date_label.setStyleSheet("color: rgba(255, 255, 255, 200)")
         detail_layout.addWidget(
             published_date_label,

@@ -1,3 +1,18 @@
-dataset_path = "mesin_pencarian/data/dataset"
-stopword_path = "mesin_pencarian/data/stopword"
-processed_data_path = "mesin_pencarian/data/processed_data.csv"
+from dataclasses import dataclass
+
+data_path = "mesin_pencarian/data"
+dataset_path = f"{data_path}/dataset"
+stopword_path = f"{data_path}/stopword"
+processed_data_path = f"{data_path}/processed_data.parquet"
+merged_dataset_path = f"{data_path}/merged_data.parquet"
+tfidf_folder_path = f"{data_path}/tfidf"
+
+column_list = ["title", "abstract", "author"]
+
+
+@dataclass
+class DatasetItem:
+    year: str
+    title: str
+    abstract: str
+    authors: list[str]

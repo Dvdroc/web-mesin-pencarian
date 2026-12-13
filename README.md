@@ -3,6 +3,25 @@
 Isi folder: `mesin.py` (mesin: TF-IDF cosine = Daftar A, BM25F = Daftar B), `app.py` (web), `siapkan_data.py`, `queries.csv`, `requirements.txt`.
 Tanpa JavaScript. Hanya butuh Python dan Flask.
 
+### UV Setup
+```
+# Install pipx
+py -m pip install --user pipx
+py -m pipx ensurepath
+
+# Install uv
+pipx install uv
+
+# Run UV
+uv run
+
+# Install dependencies
+uv sync
+
+# Optional, install dev dependencies
+uv sync --all-groups
+```
+
 ## 1. Jalankan di komputer sendiri
 ```
 pip install -r requirements.txt

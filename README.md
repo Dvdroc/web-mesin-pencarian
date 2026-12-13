@@ -8,6 +8,8 @@ Tanpa JavaScript. Hanya butuh Python dan Flask.
 pip install -r requirements.txt
 python app.py
 ```
+
+Catatan `.venv`: folder `.venv/` adalah virtual environment lokal tempat paket Python (mis. Flask) dipasang, terpisah dari Python global. Isinya tidak perlu di-commit dan sudah diabaikan oleh `.gitignore`, jadi folder ini boleh dibuat ulang kapan saja.
 Buka http://127.0.0.1:5000. Tanpa `data/corpus.csv`, web memakai 12 makalah demo (ada banner kuning).
 
 ## 2. Ambil data nyata (korpus NeurIPS dari Hugging Face)

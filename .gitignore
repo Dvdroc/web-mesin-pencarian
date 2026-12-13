@@ -1,0 +1,15 @@
+# Virtual environment Python
+.venv/
+venv/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+
+# Data hasil unduhan/siapkan (tidak perlu di-commit)
+data/corpus.csv
+data/papers.csv
+
+# File hasil penilaian responden (berisi data, jangan di-commit)
+judgments.csv
+preferensi.csv

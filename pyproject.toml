@@ -1,0 +1,24 @@
+[project]
+name = "web-mesin-pencarian"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "joblib>=1.6.0",
+    "kagglehub>=1.0.3",
+    "nltk>=3.10.4",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "pyside6>=6.12.1",
+    "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
+    "tqdm>=4.70.1",
+    "win32mica>=3.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]

@@ -6,10 +6,15 @@ venv/
 __pycache__/
 *.py[cod]
 
-# Data hasil unduhan/siapkan (tidak perlu di-commit)
+# Editor
+.vscode/
+
+# Dataset hasil unduhan/preprocessing (tidak perlu di-commit)
+/mesin_pencarian/data
 data/corpus.csv
 data/papers.csv
 
 # File hasil penilaian responden (berisi data, jangan di-commit)
 judgments.csv
 preferensi.csv
+data/questionnaire_responses.csv

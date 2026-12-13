@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesin Pencari Makalah &amp; Kuesioner Evaluasi A/B</title>
+<style>
+  :root {
+    --bg: #f4f8f6; --card: #ffffff; --ink: #1a2b25; --muted: #4b5f58;
+    --line: #c7d6cf; --accent: #0f766e; --accent-soft: #d5f2ec;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.5;
+  }
+  header {
+    background: #064e3b; color: #f8fafc; padding: 1.15rem 1.5rem;
+    border-bottom: 3px solid var(--accent);
+  }
+  header h1 { margin: 0 0 .2rem; font-size: 1.25rem; }
+  header p { margin: 0; color: #cbd5e1; font-size: .9rem; }
+  .wrap { max-width: 1100px; margin: 1.25rem auto 3rem; padding: 0 1rem; }
+  .tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .tab {
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: .55rem 1rem; border-radius: 8px; cursor: pointer; font-weight: 600;
+  }
+  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 1.1rem 1.3rem; margin-bottom: 1rem;
+  }
+  .search-bar { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .search-bar input {
+    flex: 1 1 260px; padding: .6rem .8rem; border: 1px solid var(--line);
+    border-radius: 8px; font-size: .95rem;
+  }
+  .search-bar select, .btn {
+    padding: .6rem .9rem; border-radius: 8px; border: 1px solid var(--line);
+    font-size: .92rem; background: var(--card); cursor: pointer;
+  }
+  .btn-primary {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+    font-weight: 600; padding: .6rem 1.1rem; border-radius: 8px; border: none; cursor: pointer;
+  }
+  .chips { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .65rem; }
+  .chip {
+    font-size: .8rem; padding: .25rem .6rem; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); border: none; cursor: pointer;
+  }
+  .badge {
+    display: inline-block; font-size: .76rem; padding: .15rem .5rem; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-weight: 600; margin-right: .3rem;
+  }
+  .badge-score { background: #ecfdf5; color: var(--ok); }
+  .badge-a { background: #fef3c7; color: #92400e; }
+  .badge-b { background: #dcfce7; color: #166534; }
+  .meta { color: var(--muted); font-size: .88rem; }
+  .title-link { color: var(--ink); text-decoration: none; font-weight: 700; font-size: 1.02rem; }
+  .progress-bar { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: .45rem 0; }
+  .progress-fill { height: 100%; background: var(--accent); transition: width .2s; }
+  .results-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+  .list-col h3 { margin: .1rem 0 .6rem; font-size: 1.02rem; }
+  .result-item {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: .8rem .9rem; margin-bottom: .7rem;
+  }
+  .paper-sheet {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 1.6rem 1.8rem; margin-bottom: 1rem;
+  }
+  .sheet-title { font-size: 1.45rem; font-weight: 700; margin: 0 0 .35rem; }
+  .sec-title { font-size: 1.12rem; font-weight: 700; margin: 1.35rem 0 .5rem; border-bottom: 1px solid #e2e8f0; padding-bottom: .25rem; }
+  .q-label { font-weight: 700; margin: .85rem 0 .35rem; }
+  .inline-opts { display: flex; gap: .9rem; flex-wrap: wrap; margin: .3rem 0 .5rem; }
+  .inline-opt { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; font-size: .93rem; }
+  .query-meta-box {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: .75rem 1rem; margin: .5rem 0 .8rem; font-size: .93rem;
+  }
+  .snippet-list { margin: .4rem 0 1rem; padding-left: 1.25rem; }
+  .snippet-list li { margin-bottom: .65rem; }
+  .snippet-abs { color: var(--muted); font-size: .88rem; margin-top: .15rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: .5rem; }
+  th, td { border: 1px solid #94a3b8; padding: .5rem .55rem; }
+  th { background: #f8fafc; font-weight: 700; }
+  .likert-table th.col-opt, .likert-table td.col-opt { text-align: center; width: 46px; }
+  .metrics-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem;
+    margin-bottom: 1rem;
+  }
+  .metric-box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .85rem 1rem; }
+  .metric-val { font-size: 1.4rem; font-weight: 700; color: var(--accent); }
+  .metric-lbl { font-size: .82rem; color: var(--muted); }
+  .notice {
+    padding: .75rem 1rem; border-radius: 8px; margin-bottom: .9rem; font-size: .92rem;
+    background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+  }
+  .notice.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+  .notice.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .page-break-print { margin-top: 1.5rem; }
+  @media print {
+    header, .tabs, .no-print { display: none !important; }
+    body { background: #fff; }
+    .wrap { max-width: 100%; margin: 0; padding: 0; }
+    .paper-sheet { border: none; padding: 0; }
+    .page-break-print { page-break-before: always; break-before: page; margin-top: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mesin Pencari Makalah Ilmiah &mdash; Kuesioner Evaluasi A/B</h1>
+  <p>Daftar A: TF-IDF abstrak &middot; Daftar B: cosine multi-field (judul + abstrak + penulis)</p>
+</header>
+
+<div class="wrap">
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('search', this)">1. Pencarian Makalah</button>
+    <button class="tab" onclick="showTab('survey', this)">2. Kuesioner Evaluasi (20 Responden)</button>
+    <button class="tab" onclick="showTab('eval', this)">3. Hasil Evaluasi</button>
+  </div>
+
+  <section id="tab-search" class="panel active">
+    <div class="card">
+      <form class="search-bar" onsubmit="event.preventDefault(); runSearch();">
+        <input id="q" type="text" placeholder="Cari judul, penulis, atau abstrak, mis. neural information retrieval" value="neural information retrieval ranking">
+        <select id="k">
+          <option value="5" selected>Top 5</option>
+          <option value="10">Top 10</option>
+          <option value="20">Top 20</option>
+        </select>
+        <button class="btn-primary" type="submit">Cari</button>
+      </form>
+      <div class="chips">
+        <button class="chip" onclick="quickSearch('neural information retrieval ranking')">neural information retrieval ranking</button>
+        <button class="chip" onclick="quickSearch('deep learning image classification convolutional')">deep learning image classification</button>
+        <button class="chip" onclick="quickSearch('reinforcement learning policy optimization')">reinforcement learning policy optimization</button>
+        <button class="chip" onclick="quickSearch('graph neural networks node embeddings')">graph neural networks node embeddings</button>
+        <button class="chip" onclick="quickSearch('natural language processing machine translation')">natural language processing translation</button>
+      </div>
+    </div>
+    <div id="search-status" class="meta" style="margin-bottom:.6rem;"></div>
+    <div id="search-results" class="results-grid"></div>
+  </section>
+
+  <section id="tab-survey" class="panel">
+    <div class="card no-print">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem;">
+        <div>
+          <strong>Progres Responden: <span id="resp-count">0</span> / 20 responden</strong>
+          <div class="progress-bar" style="width:260px;"><div id="resp-bar" class="progress-fill" style="width:0%"></div></div>
+        </div>
+        <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
+          <label for="survey-query" style="font-size:.9rem; font-weight:600;">Topik / Query:</label>
+          <select id="survey-query" onchange="renderSurveyQuery()" style="padding:.45rem .7rem; border:1px solid var(--line); border-radius:6px;"></select>
+          <button type="button" class="btn" onclick="window.print()">Cetak / PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="survey-msg" class="no-print"></div>
+
+    <form id="survey-form" onsubmit="event.preventDefault(); submitQuestionnaire();">
+      <div class="paper-sheet">
+        <h2 class="sheet-title">Kuesioner Evaluasi Hasil Pencarian Abstrak Makalah</h2>
+        <p style="margin-top:.2rem;">Baca maksud pencarian, lalu tinjau judul dan cuplikan abstrak pada tiap daftar. Berikan penilaian berdasarkan isi dan urutan hasil yang ditampilkan.</p>
+
+        <div class="sec-title">Profil responden</div>
+        <div class="no-print" style="margin:.6rem 0;">
+          <label for="resp-name" style="font-weight:700; font-size:.92rem;">Nama / NIM Responden:</label><br>
+          <input id="resp-name" type="text" required placeholder="Contoh: Budi Santoso (22083010001)" style="margin-top:.25rem; padding:.5rem .7rem; border:1px solid var(--line); border-radius:6px; width:min(100%, 340px);">
+        </div>
+
+        <div class="q-label">1. Seberapa sering Anda mencari makalah melalui mesin pencari akademik?</div>
+        <div id="q1-opts" class="inline-opts"></div>
+
+        <div class="q-label">2. Seberapa familiar Anda dengan topik pencarian ini?</div>
+        <div id="q2-opts" class="inline-opts"></div>
+
+        <div class="sec-title">Penilaian Daftar A</div>
+        <div id="list-a-meta" class="query-meta-box"></div>
+        <ol id="list-a-items" class="snippet-list"></ol>
+
+        <div class="q-label">3. Seberapa setuju Anda dengan pernyataan berikut tentang Daftar A?</div>
+        <div style="font-size:.9rem;">Centang satu pilihan per baris.<br>1 Sangat tidak setuju, 2 Tidak setuju, 3 Netral, 4 Setuju, 5 Sangat setuju, TM Tidak dapat menilai.</div>
+        <table class="likert-table">
+          <thead>
+            <tr>
+              <th>Pernyataan</th>
+              <th class="col-opt">1</th><th class="col-opt">2</th><th class="col-opt">3</th><th class="col-opt">4</th><th class="col-opt">5</th><th class="col-opt">TM</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-a"></tbody>
+        </table>
+
+        <div class="page-break-print">
+          <div class="sec-title">Penilaian Daftar B</div>
+          <div id="list-b-meta" class="query-meta-box"></div>
+          <ol id="list-b-items" class="snippet-list"></ol>
+
+          <div class="q-label">4. Seberapa setuju Anda dengan pernyataan berikut tentang Daftar B?</div>
+          <div style="font-size:.9rem;">Centang satu pilihan per baris.<br>1 Sangat tidak setuju, 2 Tidak setuju, 3 Netral, 4 Setuju, 5 Sangat setuju, TM Tidak dapat menilai.</div>
+          <table class="likert-table">
+            <thead>
+              <tr>
+                <th>Pernyataan</th>
+                <th class="col-opt">1</th><th class="col-opt">2</th><th class="col-opt">3</th><th class="col-opt">4</th><th class="col-opt">5</th><th class="col-opt">TM</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-b"></tbody>
+          </table>
+
+          <div class="sec-title">Perbandingan kedua daftar</div>
+          <div class="q-label">5. Daftar mana yang lebih membantu Anda menemukan makalah yang sesuai?</div>
+          <div id="q5-opts" class="inline-opts"></div>
+
+          <div class="q-label">6. Apa alasan utama pilihan Anda? (Opsional)</div>
+          <div style="font-size:.9rem; margin-bottom:.4rem;">Jika ada makalah yang memengaruhi pilihan Anda, sebutkan judul atau peringkatnya.</div>
+          <textarea id="q6-reason" rows="3" placeholder="Tulis alasan atau judul/peringkat makalah yang memengaruhi pilihan Anda..." style="width:100%; padding:.6rem .75rem; border:1px solid var(--line); border-radius:6px; font-family:inherit; font-size:.93rem;"></textarea>
+        </div>
+
+        <div class="no-print" style="margin-top:1.1rem; display:flex; justify-content:flex-end;">
+          <button type="submit" class="btn-primary">Simpan Jawaban Kuesioner</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <section id="tab-eval" class="panel">
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
+      <strong>Ringkasan Hasil Evaluasi Kuesioner Responden</strong>
+      <button class="btn" onclick="loadEval()">Muat Ulang Metrik</button>
+    </div>
+    <div id="eval-banner"></div>
+    <div id="eval-summary" class="metrics-grid"></div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Perbandingan Pernyataan Daftar A vs Daftar B (Skala 1&ndash;5)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Pernyataan</th><th>Mean A (SD)</th><th>% Setuju A</th><th>TM A</th><th>Mean B (SD)</th><th>% Setuju B</th><th>TM B</th><th>Delta (B-A)</th>
+            </tr>
+          </thead>
+          <tbody id="eval-stmt-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:1rem;">
+      <div>
+        <h3 style="margin-top:0;">Preferensi Daftar (Q5)</h3>
+        <table><thead><tr><th>Pilihan</th><th>Jumlah</th><th>%</th></tr></thead><tbody id="eval-pref-tbody"></tbody></table>
+      </div>
+      <div>
+        <h3 style="margin-top:0;">Profil Responden (Q1 &amp; Q2)</h3>
+        <table><thead><tr><th>Pertanyaan &amp; Kategori</th><th>Jumlah</th><th>%</th></tr></thead><tbody id="eval-prof-tbody"></tbody></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Ringkasan Per Query &amp; Alasan Responden (Q6)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>ID</th><th>Query</th><th>N</th><th>Mean A</th><th>Mean B</th><th>Pilih A</th><th>Pilih B</th><th>Seri/Lain</th></tr></thead>
+          <tbody id="eval-q-tbody"></tbody>
+        </table>
+      </div>
+      <div id="eval-reasons" style="margin-top:1rem;"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+let surveyMeta = null;
+let currentLists = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+  if (name === 'survey' && !surveyMeta) loadQueries();
+  if (name === 'eval') loadEval();
+}
+
+function quickSearch(text) {
+  document.getElementById('q').value = text;
+  runSearch();
+}
+
+function resultCard(r) {
+  const abs = (r.abstract || '').length > 240 ? r.abstract.slice(0, 240) + '...' : (r.abstract || '');
+  return `
+    <div class="result-item">
+      <div>
+        <span class="badge">#${r.rank}</span>
+        <span class="badge badge-score">Skor: ${Number(r.score).toFixed(4)}</span>
+      </div>
+      <div style="margin-top:.3rem;"><span class="title-link">${esc(r.title)}</span></div>
+      <div class="meta"><strong>Penulis:</strong> ${esc(r.authors)} &middot; <strong>Tahun:</strong> ${esc(r.year)}</div>
+      <div style="font-size:.9rem; margin-top:.25rem;">${esc(abs)}</div>
+    </div>
+  `;
+}
+
+async function runSearch() {
+  const q = document.getElementById('q').value;
+  const k = document.getElementById('k').value;
+  const status = document.getElementById('search-status');
+  const box = document.getElementById('search-results');
+  status.textContent = 'Mencari...';
+  box.innerHTML = '';
+  const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&k=${encodeURIComponent(k)}`);
+  const data = await res.json();
+  if (data.engine_error) {
+    status.innerHTML = `<div class="notice err">Mesin pencarian belum siap: ${esc(data.engine_error)}</div>`;
+    return;
+  }
+  status.textContent = `Menampilkan ${data.count_a} hasil Daftar A dan ${data.count_b} hasil Daftar B untuk "${data.query}".`;
+  const a = data.list_a.length ? data.list_a.map(resultCard).join('') : '<div class="notice">Tidak ada hasil pada Daftar A.</div>';
+  const b = data.list_b.length ? data.list_b.map(resultCard).join('') : '<div class="notice">Tidak ada hasil pada Daftar B.</div>';
+  box.innerHTML = `
+    <div class="list-col">
+      <h3><span class="badge badge-a">Daftar A</span> TF-IDF Abstrak</h3>
+      ${a}
+    </div>
+    <div class="list-col">
+      <h3><span class="badge badge-b">Daftar B</span> Cosine Multi-field</h3>
+      ${b}
+    </div>
+  `;
+}
+
+function updateProgress(n) {
+  document.getElementById('resp-count').textContent = n;
+  document.getElementById('resp-bar').style.width = Math.min(100, (n / 20) * 100) + '%';
+}
+
+function renderRadioGroup(containerId, name, options) {
+  document.getElementById(containerId).innerHTML = options.map(opt => `
+    <label class="inline-opt">
+      <input type="radio" name="${esc(name)}" value="${esc(opt)}" required> ${esc(opt)}
+    </label>
+  `).join('');
+}
+
+function renderLikertTable(tbodyId, prefix, statements, likertOpts) {
+  document.getElementById(tbodyId).innerHTML = statements.map(([key, text]) => `
+    <tr>
+      <td>${esc(text)}</td>
+      ${likertOpts.map(opt => `
+        <td class="col-opt"><input type="radio" name="${prefix}_${key}" value="${esc(opt)}" required></td>
+      `).join('')}
+    </tr>
+  `).join('');
+}
+
+function renderSnippetList(metaId, listId, query, items) {
+  document.getElementById(metaId).innerHTML =
+    `<strong>Kata kunci:</strong> ${esc(query.query_text)}<br><strong>Maksud pencarian:</strong> ${esc(query.intent)}`;
+  if (!items || !items.length) {
+    document.getElementById(listId).innerHTML = '<li>Belum ada hasil untuk query ini.</li>';
+    return;
+  }
+  document.getElementById(listId).innerHTML = items.map(item => {
+    const snippet = (item.abstract || '').length > 260 ? item.abstract.slice(0, 260) + '...' : (item.abstract || '');
+    return `
+      <li>
+        <strong>${esc(item.title)}</strong>
+        <div class="snippet-abs">${esc(snippet)}</div>
+      </li>
+    `;
+  }).join('');
+}
+
+async function renderSurveyQuery() {
+  if (!surveyMeta) return;
+  const qid = document.getElementById('survey-query').value;
+  const metaBox = document.getElementById('survey-msg');
+  if (!qid) return;
+  metaBox.innerHTML = '';
+  const res = await fetch(`/api/lists?qid=${encodeURIComponent(qid)}`);
+  const data = await res.json();
+  if (!res.ok) {
+    metaBox.innerHTML = `<div class="notice err">Gagal memuat daftar: ${esc(data.error || 'unknown')}</div>`;
+    renderSnippetList('list-a-meta', 'list-a-items', {query_text: '', intent: ''}, []);
+    renderSnippetList('list-b-meta', 'list-b-items', {query_text: '', intent: ''}, []);
+    return;
+  }
+  currentLists = data;
+  renderSnippetList('list-a-meta', 'list-a-items', data, data.list_a);
+  renderSnippetList('list-b-meta', 'list-b-items', data, data.list_b);
+}
+
+async function loadQueries() {
+  const res = await fetch('/api/queries');
+  surveyMeta = await res.json();
+  updateProgress(surveyMeta.n_respondents || 0);
+  const sel = document.getElementById('survey-query');
+  sel.innerHTML = surveyMeta.queries.map(q =>
+    `<option value="${esc(q.query_id)}">${esc(q.query_id)}: ${esc(q.query_text)}</option>`
+  ).join('');
+  renderRadioGroup('q1-opts', 'search_freq', surveyMeta.options.search_freq);
+  renderRadioGroup('q2-opts', 'topic_familiarity', surveyMeta.options.topic_familiarity);
+  renderRadioGroup('q5-opts', 'preference', surveyMeta.options.preference);
+  renderLikertTable('tbody-a', 'a', surveyMeta.statements, surveyMeta.options.likert);
+  renderLikertTable('tbody-b', 'b', surveyMeta.statements, surveyMeta.options.likert);
+  renderSurveyQuery();
+}
+
+async function submitQuestionnaire() {
+  const msg = document.getElementById('survey-msg');
+  const form = document.getElementById('survey-form');
+  const name = document.getElementById('resp-name').value.trim();
+  const qid = document.getElementById('survey-query').value;
+  const freq = form.querySelector('input[name="search_freq"]:checked')?.value;
+  const fam = form.querySelector('input[name="topic_familiarity"]:checked')?.value;
+  const pref = form.querySelector('input[name="preference"]:checked')?.value;
+  const aRatings = {};
+  const bRatings = {};
+  for (const [key] of surveyMeta.statements) {
+    aRatings[key] = form.querySelector(`input[name="a_${key}"]:checked`)?.value;
+    bRatings[key] = form.querySelector(`input[name="b_${key}"]:checked`)?.value;
+  }
+  const res = await fetch('/api/questionnaire', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      respondent_name: name,
+      query_id: qid,
+      search_freq: freq,
+      topic_familiarity: fam,
+      a_ratings: aRatings,
+      b_ratings: bRatings,
+      preference: pref,
+      reason: document.getElementById('q6-reason').value.trim(),
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    msg.innerHTML = `<div class="notice err">${esc(data.error || 'Gagal menyimpan jawaban.')}</div>`;
+    return;
+  }
+  updateProgress(data.n_respondents);
+  form.reset();
+  document.getElementById('survey-query').value = qid;
+  renderSurveyQuery();
+  msg.innerHTML = `<div class="notice ok">Terima kasih, <strong>${esc(name)}</strong>! Jawaban tersimpan sebagai ${esc(data.respondent_id)} (${data.n_respondents}/20 responden).</div>`;
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+function fmt(v, d = 2) {
+  return (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
+}
+
+async function loadEval() {
+  const res = await fetch('/api/eval');
+  const data = await res.json();
+  const banner = document.getElementById('eval-banner');
+  if (data.n_respondents < 20) {
+    banner.innerHTML = `<div class="notice">Tercatat <strong>${data.n_respondents} / 20</strong> responden. Kumpulkan minimal 20 responden di tab Kuesioner Evaluasi.</div>`;
+  } else {
+    banner.innerHTML = `<div class="notice ok">Memenuhi syarat minimal 20 responden (${data.n_respondents} responden).</div>`;
+  }
+
+  const ov = data.overall || {};
+  const prefB = (data.preferences || []).find(p => p.label === 'Daftar B') || {pct: 0, count: 0};
+  const cards = [
+    ['Responden', `${data.n_respondents} / 20`],
+    ['Mean Daftar A', ov.mean_a !== null ? `${fmt(ov.mean_a)} (SD ${fmt(ov.sd_a)})` : '-'],
+    ['Mean Daftar B', ov.mean_b !== null ? `${fmt(ov.mean_b)} (SD ${fmt(ov.sd_b)})` : '-'],
+    ['Delta (B - A)', ov.delta !== null ? (ov.delta >= 0 ? '+' : '') + fmt(ov.delta) : '-'],
+    ['Pilih Daftar B', `${prefB.count} (${fmt(prefB.pct, 1)}%)`],
+    ['Wilcoxon p-value', ov.wilcoxon_p !== null ? fmt(ov.wilcoxon_p, 4) : '-'],
+  ];
+  document.getElementById('eval-summary').innerHTML = cards.map(([lbl, val]) => `
+    <div class="metric-box"><div class="metric-val">${val}</div><div class="metric-lbl">${lbl}</div></div>
+  `).join('');
+
+  const stBody = document.getElementById('eval-stmt-tbody');
+  stBody.innerHTML = data.statements.length ? data.statements.map(s => `
+    <tr>
+      <td>${esc(s.statement)}</td>
+      <td>${fmt(s.mean_a)} (${fmt(s.sd_a)})</td>
+      <td>${s.agree_pct_a !== null ? fmt(s.agree_pct_a, 1) + '%' : '-'}</td>
+      <td>${s.tm_a}</td>
+      <td>${fmt(s.mean_b)} (${fmt(s.sd_b)})</td>
+      <td>${s.agree_pct_b !== null ? fmt(s.agree_pct_b, 1) + '%' : '-'}</td>
+      <td>${s.tm_b}</td>
+      <td><strong>${s.delta !== null ? (s.delta >= 0 ? '+' : '') + fmt(s.delta) : '-'}</strong></td>
+    </tr>
+  `).join('') : '<tr><td colspan="8">Belum ada data.</td></tr>';
+
+  document.getElementById('eval-pref-tbody').innerHTML = (data.preferences || []).map(p => `
+    <tr><td>${esc(p.label)}</td><td>${p.count}</td><td>${fmt(p.pct, 1)}%</td></tr>
+  `).join('');
+
+  const profRows = [
+    ...(data.profile?.search_freq || []).map(x => ['Q1: ' + x.label, x.count, x.pct]),
+    ...(data.profile?.topic_familiarity || []).map(x => ['Q2: ' + x.label, x.count, x.pct]),
+  ];
+  document.getElementById('eval-prof-tbody').innerHTML = profRows.map(([l, c, p]) => `
+    <tr><td>${esc(l)}</td><td>${c}</td><td>${fmt(p, 1)}%</td></tr>
+  `).join('');
+
+  document.getElementById('eval-q-tbody').innerHTML = data.per_query.length ? data.per_query.map(q => `
+    <tr>
+      <td><strong>${esc(q.query_id)}</strong></td><td>${esc(q.query_text)}</td><td>${q.n_responses}</td>
+      <td>${fmt(q.mean_a)}</td><td>${fmt(q.mean_b)}</td><td>${q.pref_a}</td><td>${q.pref_b}</td><td>${q.pref_tie}</td>
+    </tr>
+  `).join('') : '<tr><td colspan="8">Belum ada data per query.</td></tr>';
+
+  const rList = data.reasons || [];
+  document.getElementById('eval-reasons').innerHTML = rList.length
+    ? '<strong>Alasan Responden (Q6):</strong><ul>' + rList.map(r =>
+        `<li><strong>[${esc(r.respondent_id)} &middot; ${esc(r.query_id)} &middot; ${esc(r.preference)}]</strong> ${esc(r.reason)}</li>`
+      ).join('') + '</ul>'
+    : '';
+}
+
+runSearch();
+</script>
+</body>
+</html>

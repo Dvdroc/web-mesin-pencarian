@@ -1,3 +1,5 @@
+"""Pyside6 windows ui."""
+
 import win32mica
 from constant import DatasetItem
 from cosine_similarity import CosineSimilarity
@@ -16,6 +18,8 @@ from PySide6.QtWidgets import (
 
 
 class WindowsUI(QMainWindow):
+    """Windows UI module."""
+
     def __init__(self):
         super().__init__()
 
@@ -35,7 +39,7 @@ class WindowsUI(QMainWindow):
         self.create_ui()
 
     def create_ui(self) -> None:
-        """Add widget to window"""
+        """Add widget to window."""
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         self.central_widget.setLayout(layout)
@@ -90,7 +94,9 @@ class WindowsUI(QMainWindow):
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon.setFixedSize(64, 64)
         icon.setStyleSheet(
-            "border-width: 1px; border-color: rgba(255, 255, 255, 40); border-style: solid; border-radius: 8px"
+            """border-width: 1px;
+            border-color: rgba(255, 255, 255, 40);
+            border-style: solid; border-radius: 8px"""
         )
         icon.setPixmap(icon_glyph.pixmap(32, 32))
         layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignCenter)

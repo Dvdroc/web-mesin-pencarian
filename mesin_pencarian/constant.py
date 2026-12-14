@@ -1,3 +1,5 @@
+"""Shared constant variable used across code."""
+
 from dataclasses import dataclass
 
 data_path = "mesin_pencarian/data"
@@ -14,6 +16,8 @@ column_list = ["title", "abstract", "author"]
 
 @dataclass
 class DatasetItem:
+    """Dataclass containing search result item."""
+
     year: str
     title: str
     abstract: str

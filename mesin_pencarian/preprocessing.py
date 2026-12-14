@@ -1,3 +1,5 @@
+"""Data preprocessing and dataset preparation."""
+
 import os
 import re
 import unicodedata
@@ -17,6 +19,8 @@ from tqdm.auto import tqdm
 
 
 class PrePorcessing:
+    """Data preprocessing module."""
+
     def __init__(self):
         self.stopword = self.get_stopword()
         self.lemmatizer = WordNetLemmatizer()
@@ -59,7 +63,7 @@ class PrePorcessing:
             return None
 
     def download_nltk_data(self):
-        """get nltk data."""
+        """Get nltk data."""
         nltk_dir = os.path.join(os.environ.get("VIRTUAL_ENV", ".venv"), "nltk_data")
         if nltk_dir not in nltk.data.path:
             nltk.data.path.insert(0, nltk_dir)
@@ -70,32 +74,20 @@ class PrePorcessing:
     def text_preprocessing(
         self,
         text: str,
-        normalize_unicode: bool = True,
-        remove_capitalization: bool = True,
-        remove_punctuation: bool = True,
-        tokenize: bool = True,
         remove_stopword_lemmatize: bool = True,
     ) -> str | list:
         """Process dataset."""
         # Unicode normalization
-        if normalize_unicode:
-            text = (
-                unicodedata.normalize("NFKD", str(text)).encode("ASCII", "ignore").decode("utf-8")
-            )
+        text = unicodedata.normalize("NFKD", str(text)).encode("ASCII", "ignore").decode("utf-8")
 
         # Remove capitalization
-        if remove_capitalization:
-            text = text.lower()
+        text = text.lower()
 
         # Punctuation removal
-        if remove_punctuation:
-            text = re.sub(r"[^a-z0-9\s]", "", text)
+        text = re.sub(r"[^a-z0-9\s]", "", text)
 
         # Tokenization
-        if tokenize:
-            token = word_tokenize(text)
-        else:
-            return text
+        token = word_tokenize(text)
 
         # Stopword removal & Lemmatization
         if remove_stopword_lemmatize:
@@ -120,7 +112,7 @@ class PrePorcessing:
         )
 
         # Merged dataset
-        author_data = dict(zip(df_authors["id"], df_authors["name"]))
+        author_data = dict(zip(df_authors["id"], df_authors["name"], strict=False))
         df_paper_authors["author_id"] = df_paper_authors["author_id"].apply(
             lambda author_list: [
                 author_data[author] for author in author_list if author in author_data

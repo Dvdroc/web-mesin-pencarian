@@ -1,22 +1,17 @@
+"""Search engine using BM25 okapi model."""
+
 import math
 import os
 from collections import Counter
-from dataclasses import dataclass
 
 import joblib
 import pandas as pd
-from constant import bm25_okapi_index_path, merged_dataset_path, processed_data_path
-
-
-@dataclass
-class DatasetItem:
-    year: str
-    title: str
-    abstract: str
-    authors: list[str]
+from constant import DatasetItem, bm25_okapi_index_path, merged_dataset_path, processed_data_path
 
 
 class BM25Okapi:
+    """BM25 Okapi search module."""
+
     def __init__(self):
         self.k1 = 1.5
         self.b = 0.75

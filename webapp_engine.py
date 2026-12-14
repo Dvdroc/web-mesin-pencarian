@@ -58,7 +58,7 @@ class WebSearchEngine:
                 self._vectorizers[column] = vectorizer
 
             self._ready = True
-        except Exception as exc:  # noqa: BLE001 - tampilkan error ke UI
+        except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
             self._ready = False
         return self._ready

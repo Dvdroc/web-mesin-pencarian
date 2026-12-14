@@ -1,3 +1,5 @@
+"""Search engine using Cosine Similarity model."""
+
 import os
 
 import joblib
@@ -17,6 +19,8 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 
 class CosineSimilarity:
+    """Cosine Similarity search module."""
+
     def __init__(self):
         self.weights = {
             "title": 0.40,
@@ -31,8 +35,8 @@ class CosineSimilarity:
         self.indexing()
 
     def get_tfidf(self, column: pd.Series):
-        """Calculate tfidf and save the results"""
-        column = column.apply(lambda data: " ".join(data))
+        """Calculate tfidf and save the results."""
+        column = column.apply(" ".join)
 
         vectorizer = TfidfVectorizer(token_pattern=r"\S+", lowercase=False)
 

@@ -1,3 +1,5 @@
+"""Main module code starting point."""
+
 import os
 import sys
 
@@ -8,6 +10,7 @@ from windows_ui import WindowsUI
 
 
 def main():
+    """Main module."""
     # Get and process dataset
     pre_processing = PrePorcessing()
     if not os.path.exists(processed_data_path) or not os.path.exists(merged_dataset_path):

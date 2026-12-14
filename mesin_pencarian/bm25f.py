@@ -1,3 +1,5 @@
+"""Search engine using BM25F model."""
+
 import math
 import os
 from collections import Counter
@@ -13,6 +15,8 @@ from constant import (
 
 
 class BM25F:
+    """BM25f search module."""
+
     def __init__(self):
         self.k1 = 1.5
         self.weights = {

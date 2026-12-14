@@ -6,6 +6,7 @@ stopword_path = f"{data_path}/stopword"
 processed_data_path = f"{data_path}/processed_data.parquet"
 merged_dataset_path = f"{data_path}/merged_data.parquet"
 tfidf_folder_path = f"{data_path}/tfidf"
+bm25_okapi_index_path = f"{data_path}/bm25_okapi_index.joblib"
 
 column_list = ["title", "abstract", "author"]
 

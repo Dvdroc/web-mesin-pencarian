@@ -69,20 +69,14 @@ class BM25F:
 
         # Compute average length
         self.field_avgdl: dict[str, float] = {
-            f: (
-                sum(self.field_lengths[f]) / self.corpus_size
-                if self.corpus_size > 0
-                else 0.0
-            )
+            f: (sum(self.field_lengths[f]) / self.corpus_size if self.corpus_size > 0 else 0.0)
             for f in fields
         }
 
         # Compute BM25 frequency
         self.idf: dict[str, float] = {}
         for term, df_count in doc_freqs.items():
-            self.idf[term] = math.log(
-                (self.corpus_size - df_count + 0.5) / (df_count + 0.5) + 1.0
-            )
+            self.idf[term] = math.log((self.corpus_size - df_count + 0.5) / (df_count + 0.5) + 1.0)
 
         index_payload = {
             "corpus_size": self.corpus_size,

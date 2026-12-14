@@ -10,9 +10,7 @@ from windows_ui import WindowsUI
 def main():
     # Get and process dataset
     pre_processing = PrePorcessing()
-    if not os.path.exists(processed_data_path) or not os.path.exists(
-        merged_dataset_path
-    ):
+    if not os.path.exists(processed_data_path) or not os.path.exists(merged_dataset_path):
         pre_processing.process_dataset()
 
     # Desktop version

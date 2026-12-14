@@ -56,9 +56,7 @@ class CosineSimilarity:
 
         for column in column_list:
             self._fits[column] = joblib.load(f"{tfidf_folder_path}/fit_{column}.joblib")
-            self._tfidf[column] = sparse.load_npz(
-                f"{tfidf_folder_path}/transform_{column}.npz"
-            )
+            self._tfidf[column] = sparse.load_npz(f"{tfidf_folder_path}/transform_{column}.npz")
 
     def search(self, query: str) -> list[DatasetItem]:
         """Get text ranking using cosine similarity."""

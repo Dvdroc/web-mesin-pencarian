@@ -40,15 +40,11 @@ class WebSearchEngine:
             return self._ready
         try:
             import pandas as pd
-            from sklearn.feature_extraction.text import TfidfVectorizer
-
             from constant import merged_dataset_path, processed_data_path
             from preprocessing import PrePorcessing
+            from sklearn.feature_extraction.text import TfidfVectorizer
 
-            if not (
-                os.path.exists(processed_data_path)
-                and os.path.exists(merged_dataset_path)
-            ):
+            if not (os.path.exists(processed_data_path) and os.path.exists(merged_dataset_path)):
                 PrePorcessing().process_dataset()
 
             self._pre = PrePorcessing()
@@ -57,9 +53,7 @@ class WebSearchEngine:
 
             for column in self.COLUMNS:
                 texts = self._df[column].apply(self._join_cell)
-                vectorizer = TfidfVectorizer(
-                    token_pattern=r"\S+", lowercase=False
-                )
+                vectorizer = TfidfVectorizer(token_pattern=r"\S+", lowercase=False)
                 self._matrices[column] = vectorizer.fit_transform(texts)
                 self._vectorizers[column] = vectorizer
 
@@ -99,9 +93,7 @@ class WebSearchEngine:
 
         for column in columns:
             query_vec = self._vectorizers[column].transform([query_text])
-            similarity = cosine_similarity(
-                self._matrices[column], query_vec
-            ).flatten()
+            similarity = cosine_similarity(self._matrices[column], query_vec).flatten()
             weight = 1.0 if method == "a" else self.WEIGHTS[column]
             score += weight * similarity
 

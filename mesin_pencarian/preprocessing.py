@@ -52,9 +52,7 @@ class PrePorcessing:
 
         # Load stopword dataset
         try:
-            with open(
-                os.path.join(stopword, "EN-Stopwords.txt"), encoding="utf-8"
-            ) as stop_file:
+            with open(os.path.join(stopword, "EN-Stopwords.txt"), encoding="utf-8") as stop_file:
                 return set(stop_file.read().splitlines())
         except FileNotFoundError:
             print("File not found.")
@@ -82,9 +80,7 @@ class PrePorcessing:
         # Unicode normalization
         if normalize_unicode:
             text = (
-                unicodedata.normalize("NFKD", str(text))
-                .encode("ASCII", "ignore")
-                .decode("utf-8")
+                unicodedata.normalize("NFKD", str(text)).encode("ASCII", "ignore").decode("utf-8")
             )
 
         # Remove capitalization
@@ -103,11 +99,7 @@ class PrePorcessing:
 
         # Stopword removal & Lemmatization
         if remove_stopword_lemmatize:
-            return [
-                self.lemmatizer.lemmatize(term)
-                for term in token
-                if term not in self.stopword
-            ]
+            return [self.lemmatizer.lemmatize(term) for term in token if term not in self.stopword]
         else:
             return token
 

@@ -60,9 +60,7 @@ class BM25Okapi:
         # Compute document lengths and average document length
         self.corpus_size = len(merged_data)
         self.doc_lengths = [len(doc) for doc in merged_data]
-        self.avgdl = (
-            sum(self.doc_lengths) / self.corpus_size if self.corpus_size > 0 else 0.0
-        )
+        self.avgdl = sum(self.doc_lengths) / self.corpus_size if self.corpus_size > 0 else 0.0
 
         # Compute raw term frequencies and document frequencies
         self.doc_term_counts = []
@@ -77,9 +75,7 @@ class BM25Okapi:
         # Compute BM25 Okapi IDF for every unique term
         self.idf = {}
         for term, df_count in doc_freqs.items():
-            self.idf[term] = math.log(
-                (self.corpus_size - df_count + 0.5) / (df_count + 0.5) + 1.0
-            )
+            self.idf[term] = math.log((self.corpus_size - df_count + 0.5) / (df_count + 0.5) + 1.0)
 
         index_payload = {
             "corpus_size": self.corpus_size,

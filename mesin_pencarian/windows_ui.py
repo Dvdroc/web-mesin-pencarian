@@ -93,14 +93,10 @@ class WindowsUI(QMainWindow):
             "border-width: 1px; border-color: rgba(255, 255, 255, 40); border-style: solid; border-radius: 8px"
         )
         icon.setPixmap(icon_glyph.pixmap(32, 32))
-        layout.addWidget(
-            icon, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignCenter
-        )
+        layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignCenter)
 
         detail_widget = QWidget()
-        detail_widget.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
+        detail_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         layout.addWidget(detail_widget)
 
         detail_layout = QVBoxLayout()
@@ -109,9 +105,7 @@ class WindowsUI(QMainWindow):
 
         title_label = QLabel()
         title_label.setWordWrap(True)
-        title_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
+        title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         title_label.setText(title)
         title_font = title_label.font()
         title_font.setPointSize(12)

@@ -16,7 +16,7 @@ import os
 import statistics
 import threading
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
@@ -58,7 +58,10 @@ PREFERENCE_OPTIONS = (
 LIKERT_OPTIONS = ("1", "2", "3", "4", "5", "TM")
 QUESTIONNAIRE_STATEMENTS = (
     ("s1", "Makalah pada peringkat pertama sesuai dengan maksud pencarian."),
-    ("s2", "Sebagian besar makalah pada tiga peringkat teratas relevan dengan maksud pencarian."),
+    (
+        "s2",
+        "Sebagian besar makalah pada tiga peringkat teratas relevan dengan maksud pencarian.",
+    ),
     ("s3", "Makalah yang paling relevan muncul lebih awal dalam daftar."),
     ("s4", "Saya menemukan makalah yang sesuai tanpa perlu melihat seluruh daftar."),
     ("s5", "Judul dan cuplikan abstrak membantu saya menilai relevansi makalah."),
@@ -71,8 +74,18 @@ CSV_HEADER = [
     "query_text",
     "search_freq",
     "topic_familiarity",
-    "a_s1", "a_s2", "a_s3", "a_s4", "a_s5", "a_s6",
-    "b_s1", "b_s2", "b_s3", "b_s4", "b_s5", "b_s6",
+    "a_s1",
+    "a_s2",
+    "a_s3",
+    "a_s4",
+    "a_s5",
+    "a_s6",
+    "b_s1",
+    "b_s2",
+    "b_s3",
+    "b_s4",
+    "b_s5",
+    "b_s6",
     "preference",
     "reason",
     "timestamp",
@@ -147,7 +160,11 @@ def _distribution(values: list[str], options: tuple[str, ...]) -> list[dict]:
     counts = Counter(values)
     total = len(values) or 1
     return [
-        {"label": opt, "count": counts[opt], "pct": round(100.0 * counts[opt] / total, 2)}
+        {
+            "label": opt,
+            "count": counts[opt],
+            "pct": round(100.0 * counts[opt] / total, 2),
+        }
         for opt in options
     ]
 
@@ -157,8 +174,14 @@ def evaluate(path: Path) -> dict:
         "n_responses": 0,
         "n_respondents": 0,
         "meets_min_20": False,
-        "overall": {"mean_a": None, "sd_a": None, "mean_b": None, "sd_b": None,
-                     "delta": None, "wilcoxon_p": None},
+        "overall": {
+            "mean_a": None,
+            "sd_a": None,
+            "mean_b": None,
+            "sd_b": None,
+            "delta": None,
+            "wilcoxon_p": None,
+        },
         "statements": [],
         "preferences": _distribution([], PREFERENCE_OPTIONS),
         "profile": {
@@ -210,8 +233,12 @@ def evaluate(path: Path) -> dict:
     reasons = []
 
     for row in rows:
-        a_nums = [int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")]
-        b_nums = [int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")]
+        a_nums = [
+            int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
+        ]
+        b_nums = [
+            int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
+        ]
         a_mean = (sum(a_nums) / len(a_nums)) if a_nums else None
         b_mean = (sum(b_nums) / len(b_nums)) if b_nums else None
         if a_mean is not None:
@@ -287,8 +314,12 @@ def evaluate(path: Path) -> dict:
         "statements": statements_summary,
         "preferences": _distribution([r["preference"].strip() for r in rows], PREFERENCE_OPTIONS),
         "profile": {
-            "search_freq": _distribution([r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS),
-            "topic_familiarity": _distribution([r["topic_familiarity"].strip() for r in rows], FAMILIARITY_OPTIONS),
+            "search_freq": _distribution(
+                [r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS
+            ),
+            "topic_familiarity": _distribution(
+                [r["topic_familiarity"].strip() for r in rows], FAMILIARITY_OPTIONS
+            ),
         },
         "per_query": per_query,
         "reasons": reasons,
@@ -386,7 +417,7 @@ def api_questionnaire():
             {"error": "Semua pernyataan Daftar A dan Daftar B wajib diisi (1-5 atau TM)."}
         ), 400
 
-    timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    timestamp = datetime.now(UTC).isoformat(timespec="seconds")
     with _csv_lock:
         RESPONSES_PATH.parent.mkdir(parents=True, exist_ok=True)
         existing = count_respondents()
@@ -398,16 +429,22 @@ def api_questionnaire():
                 writer.writerow(CSV_HEADER)
             writer.writerow(
                 [
-                    respondent_id, name, query_id, queries[query_id]["query_text"],
-                    search_freq, familiarity,
-                    *a_values, *b_values, preference, reason, timestamp,
+                    respondent_id,
+                    name,
+                    query_id,
+                    queries[query_id]["query_text"],
+                    search_freq,
+                    familiarity,
+                    *a_values,
+                    *b_values,
+                    preference,
+                    reason,
+                    timestamp,
                 ]
             )
         new_count = count_respondents()
 
-    return jsonify(
-        {"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count}
-    )
+    return jsonify({"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count})
 
 
 @app.get("/api/eval")

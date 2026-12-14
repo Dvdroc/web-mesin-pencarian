@@ -24,6 +24,12 @@ class CosineSimilarity:
             "author": 0.10,
         }
 
+        # Cache
+        self._df_merged = pd.read_parquet(merged_dataset_path)
+        self._fits: dict[str, TfidfVectorizer] = {}
+        self._tfidf: dict[str, sparse.csr_matrix] = {}
+        self.indexing()
+
     def get_tfidf(self, column: pd.Series):
         """Calculate tfidf and save the results"""
         column = column.apply(lambda data: " ".join(data))
@@ -38,33 +44,32 @@ class CosineSimilarity:
         tfidf_matrix = vectorizer.transform(column)
         sparse.save_npz(f"{tfidf_folder_path}/transform_{column.name}", tfidf_matrix)
 
-    def search(self, query: str) -> list[DatasetItem]:
-        """Get text ranking using cosine similarity."""
-        # Read processed data
-        df = pd.read_parquet(processed_data_path)
-
+    def indexing(self):
+        """Get cache and other necessary data for search."""
         # Compute tfidf
         if not os.path.exists(tfidf_folder_path):
             os.makedirs(tfidf_folder_path, exist_ok=True)
+            df = pd.read_parquet(processed_data_path)
 
             for column in column_list:
                 self.get_tfidf(df[column])
 
-        score = np.zeros(len(df))
         for column in column_list:
-            # Load tfidf fits
-            fits: TfidfVectorizer = joblib.load(
-                f"{tfidf_folder_path}/fit_{column}.joblib"
-            )
-            tfidf: sparse.csr_matrix = sparse.load_npz(
+            self._fits[column] = joblib.load(f"{tfidf_folder_path}/fit_{column}.joblib")
+            self._tfidf[column] = sparse.load_npz(
                 f"{tfidf_folder_path}/transform_{column}.npz"
             )
 
+    def search(self, query: str) -> list[DatasetItem]:
+        """Get text ranking using cosine similarity."""
+        score = np.zeros(len(self._df_merged))
+        for column in column_list:
             # Transform the query
-            query_tfidf = fits.transform(PrePorcessing().text_preprocessing(query))
+            processed_query = " ".join(PrePorcessing().text_preprocessing(query))
+            query_tfidf = self._fits[column].transform([processed_query])
 
             # Calculate cosine similarity
-            column_score = cosine_similarity(tfidf, query_tfidf).flatten()
+            column_score = cosine_similarity(self._tfidf[column], query_tfidf).flatten()
 
             # Add cosine similarity result to score
             score += self.weights[column] * column_score
@@ -73,7 +78,6 @@ class CosineSimilarity:
         rank = np.argsort(score)[::-1]
         rank_result = [index for index in rank if score[index] > 0]
 
-        df_merged = pd.read_parquet(merged_dataset_path)
-        df_merged = df_merged.iloc[rank_result].copy()
+        df_merged = self._df_merged.iloc[rank_result].copy()
 
         return [DatasetItem(*data) for data in df_merged.itertuples(index=False)]

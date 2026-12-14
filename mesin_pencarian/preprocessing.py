@@ -13,6 +13,7 @@ from constant import (
     processed_data_path,
     stopword_path,
 )
+from nltk.corpus import wordnet
 from nltk.stem import WordNetLemmatizer
 from nltk.tokenize import word_tokenize
 from tqdm.auto import tqdm
@@ -71,12 +72,35 @@ class PrePorcessing:
         nltk.download("punkt_tab", download_dir=nltk_dir, quiet=True)
         nltk.download("wordnet", download_dir=nltk_dir, quiet=True)
 
+    def _expand_wordnet(self, tokens: list[str], max_synonyms: int = 2) -> list[str]:
+        """Expand token using wordnet."""
+        expanded = list(tokens)
+        seen = set(tokens)
+
+        for term in tokens:
+            synsets = wordnet.synsets(term)
+            if not synsets:
+                continue
+
+            added = 0
+            for lemma in synsets[0].lemmas():
+                synonym = lemma.name().lower().replace("_", " ")
+                if " " not in synonym and synonym not in seen:
+                    expanded.append(synonym)
+                    seen.add(synonym)
+                    added += 1
+                    if added >= max_synonyms:
+                        break
+
+        return expanded
+
     def text_preprocessing(
         self,
         text: str,
         remove_stopword_lemmatize: bool = True,
-    ) -> str | list:
-        """Process dataset."""
+        use_wordnet: bool = False,
+    ) -> list[str]:
+        """Process dataset and user queries."""
         # Unicode normalization
         text = unicodedata.normalize("NFKD", str(text)).encode("ASCII", "ignore").decode("utf-8")
 
@@ -91,7 +115,10 @@ class PrePorcessing:
 
         # Stopword removal & Lemmatization
         if remove_stopword_lemmatize:
-            return [self.lemmatizer.lemmatize(term) for term in token if term not in self.stopword]
+            filtered = [term for term in token if term not in self.stopword]
+            if use_wordnet:
+                filtered = self._expand_wordnet(filtered)
+            return [self.lemmatizer.lemmatize(term) for term in filtered]
         else:
             return token
 

@@ -73,7 +73,7 @@ class WebSearchEngine:
             return str(value)
 
     def _query_text(self, query: str) -> str:
-        tokens = self._pre.text_preprocessing(query)
+        tokens = self._pre.text_preprocessing(query, use_wordnet=True)
         if isinstance(tokens, (list, tuple)):
             return " ".join(str(tok) for tok in tokens)
         return str(tokens)

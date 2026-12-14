@@ -89,6 +89,8 @@
   th, td { border: 1px solid #94a3b8; padding: .5rem .55rem; }
   th { background: #f8fafc; font-weight: 700; }
   .likert-table th.col-opt, .likert-table td.col-opt { text-align: center; width: 46px; }
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .title-link, .snippet-abs { overflow-wrap: anywhere; }
   .metrics-grid {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem;
     margin-bottom: 1rem;
@@ -103,6 +105,28 @@
   .notice.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
   .notice.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
   .page-break-print { margin-top: 1.5rem; }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 .6rem; margin-top: .9rem; }
+    header { padding: .9rem 1rem; }
+    header h1 { font-size: 1.05rem; }
+    header p { font-size: .8rem; }
+    .card { padding: .85rem .9rem; }
+    .paper-sheet { padding: 1rem .9rem; }
+    .sheet-title { font-size: 1.18rem; }
+    .sec-title { font-size: 1rem; }
+    .tabs .tab { flex: 1 1 auto; padding: .5rem .6rem; font-size: .82rem; text-align: center; }
+    .results-grid { grid-template-columns: 1fr; }
+    .search-bar input { flex: 1 1 100%; }
+    .search-bar select, .search-bar .btn-primary { flex: 1 1 auto; }
+    .likert-table { font-size: .76rem; }
+    .likert-table th, .likert-table td { padding: .3rem .25rem; }
+    .likert-table th.col-opt, .likert-table td.col-opt { width: 30px; }
+    .inline-opts { gap: .5rem; }
+    .inline-opt { font-size: .85rem; }
+    .metric-val { font-size: 1.2rem; }
+    .progress-bar { width: 100% !important; max-width: 260px; }
+    .query-meta-box { font-size: .88rem; padding: .6rem .75rem; }
+  }
   @media print {
     header, .tabs, .no-print { display: none !important; }
     body { background: #fff; }
@@ -188,6 +212,7 @@
 
         <div class="q-label">3. Seberapa setuju Anda dengan pernyataan berikut tentang Daftar A?</div>
         <div style="font-size:.9rem;">Centang satu pilihan per baris.<br>1 Sangat tidak setuju, 2 Tidak setuju, 3 Netral, 4 Setuju, 5 Sangat setuju, TM Tidak dapat menilai.</div>
+        <div class="table-scroll">
         <table class="likert-table">
           <thead>
             <tr>
@@ -197,6 +222,7 @@
           </thead>
           <tbody id="tbody-a"></tbody>
         </table>
+        </div>
 
         <div class="page-break-print">
           <div class="sec-title">Penilaian Daftar B</div>
@@ -205,15 +231,17 @@
 
           <div class="q-label">4. Seberapa setuju Anda dengan pernyataan berikut tentang Daftar B?</div>
           <div style="font-size:.9rem;">Centang satu pilihan per baris.<br>1 Sangat tidak setuju, 2 Tidak setuju, 3 Netral, 4 Setuju, 5 Sangat setuju, TM Tidak dapat menilai.</div>
-          <table class="likert-table">
-            <thead>
-              <tr>
-                <th>Pernyataan</th>
-                <th class="col-opt">1</th><th class="col-opt">2</th><th class="col-opt">3</th><th class="col-opt">4</th><th class="col-opt">5</th><th class="col-opt">TM</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-b"></tbody>
-          </table>
+        <div class="table-scroll">
+        <table class="likert-table">
+          <thead>
+            <tr>
+              <th>Pernyataan</th>
+              <th class="col-opt">1</th><th class="col-opt">2</th><th class="col-opt">3</th><th class="col-opt">4</th><th class="col-opt">5</th><th class="col-opt">TM</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-b"></tbody>
+        </table>
+        </div>
 
           <div class="sec-title">Perbandingan kedua daftar</div>
           <div class="q-label">5. Daftar mana yang lebih membantu Anda menemukan makalah yang sesuai?</div>
@@ -233,7 +261,10 @@
 
   <section id="tab-eval" class="panel">
     <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
-      <strong>Ringkasan Hasil Evaluasi Kuesioner Responden</strong>
+      <div>
+        <strong>Ringkasan Hasil Evaluasi Kuesioner Responden</strong>
+        <div class="meta" id="eval-updated">Diperbarui otomatis tiap 5 detik.</div>
+      </div>
       <button class="btn" onclick="loadEval()">Muat Ulang Metrik</button>
     </div>
     <div id="eval-banner"></div>
@@ -464,7 +495,11 @@ function fmt(v, d = 2) {
   return (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
 }
 
+let evalLoading = false;
 async function loadEval() {
+  if (evalLoading) return;
+  evalLoading = true;
+  try {
   const res = await fetch('/api/eval');
   const data = await res.json();
   const banner = document.getElementById('eval-banner');
@@ -527,9 +562,17 @@ async function loadEval() {
         `<li><strong>[${esc(r.respondent_id)} &middot; ${esc(r.query_id)} &middot; ${esc(r.preference)}]</strong> ${esc(r.reason)}</li>`
       ).join('') + '</ul>'
     : '';
+  document.getElementById('eval-updated').textContent =
+    'Diperbarui otomatis tiap 5 detik · terakhir ' + new Date().toLocaleTimeString('id-ID');
+  } finally {
+    evalLoading = false;
+  }
 }
 
 runSearch();
+setInterval(() => {
+  if (document.getElementById('tab-eval').classList.contains('active')) loadEval();
+}, 5000);
 </script>
 </body>
 </html>

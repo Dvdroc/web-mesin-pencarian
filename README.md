@@ -19,6 +19,9 @@ pencarian lewat **kuesioner A/B minimal 20 responden**, sesuai template dosen.
 | `mesin_pencarian/` | Mesin IR: `preprocessing.py`, `cosine_similarity.py`, `main.py`, `windows_ui.py`, `constant.py` |
 | `data/eval_queries.json` | 5 topik/query uji (`Q01`–`Q05`) untuk kuesioner |
 | `data/questionnaire_responses.csv` | Dibuat otomatis saat responden menyimpan jawaban |
+| `online.ps1` | Script menyalakan web + Cloudflare Tunnel (akses online) |
+| `online.bat` | Klik dua kali untuk menjalankan `online.ps1` |
+| `tools/cloudflared.exe` | Binary Cloudflare Tunnel (tidak di-commit) |
 | `pyproject.toml` / `uv.lock` | Daftar dependensi & versi terkunci |
 | `requirements.txt` | Dependensi minimal (Flask) |
 
@@ -98,21 +101,61 @@ Menampilkan otomatis: jumlah responden, mean/SD, `% Setuju`, jumlah `TM`,
 **Delta (B − A)**, uji **Wilcoxon**, distribusi preferensi, profil responden,
 ringkasan per query, dan alasan Q6.
 
+Tab ini **auto-refresh tiap 5 detik** selama tab aktif, jadi angka langsung berubah
+saat ada responden baru menyimpan jawaban. Tombol **Muat Ulang Metrik** tetap tersedia.
+
 ---
 
-## 6. Membagikan ke responden (satu Wi-Fi)
+## 6. Akses online tanpa sewa server (Cloudflare Tunnel)
+
+Bisa diakses dari mana saja lewat **Cloudflare Quick Tunnel** — tidak perlu akun
+Cloudflare dan tidak perlu hosting. Komputer kamu tetap jadi server; Cloudflare hanya
+meneruskan akses dari internet ke `localhost:5000`.
+
+**Cara paling gampang (double-click):**
+
+1. Buka folder project di File Explorer.
+2. **Klik dua kali `online.bat`**.
+3. Tunggu, lalu salin URL `https://xxxx.trycloudflare.com` yang muncul.
+4. Bagikan URL ke responden (jangan tutup jendela yang terbuka).
+
+**Cara lewat PowerShell (alternatif):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\online.ps1
+```
+
+Script akan menyalakan web lalu membuka tunnel. Salin URL yang muncul, contoh:
+
+```
+https://kata-acak-panjang.trycloudflare.com
+```
+
+Bagikan URL itu ke responden.
+
+**Cara manual:**
+```powershell
+# terminal 1: jalankan web
+.venv\Scripts\python.exe webapp.py
+
+# terminal 2: buka tunnel
+tools\cloudflared.exe tunnel --url http://127.0.0.1:5000
+```
+
+Catatan:
+- Biarkan kedua proses (web + tunnel) tetap jalan selama responden mengisi.
+- URL Quick Tunnel **sementara** dan berubah setiap tunnel dijalankan ulang.
+- Cloudflare kadang menampilkan halaman peringatan sekali; klik lanjutkan.
+- Data jawaban tetap tersimpan **lokal** di `data/questionnaire_responses.csv`.
+
+### Alternatif: satu Wi-Fi saja (tanpa internet)
 
 ```powershell
 $env:HOST="0.0.0.0"; .venv\Scripts\python.exe webapp.py
 ```
 
-Cari IP lokal kamu (`ipconfig`), lalu bagikan ke teman:
-
-```
-http://<IP-LOKAL>:5000
-```
-
-Contoh: `http://192.168.1.10:5000`.
+Cari IP lokal (`ipconfig`), lalu bagikan `http://<IP-LOKAL>:5000`. Contoh:
+`http://192.168.1.10:5000`.
 
 ---
 
@@ -207,3 +250,5 @@ py -3.14 -m venv .venv
 - Nilai **`TM`** (Tidak dapat menilai) tidak dihitung ke mean, tetapi dicatat.
 - Uji **Wilcoxon** memakai mean Likert per responden dan membutuhkan `scipy`.
 - Satu responden dinilai per baris; target minimal **20 responden**.
+- **UI responsif**: nyaman dipakai dari HP. Tabel Likert & tabel evaluasi bisa digeser
+  horizontal di layar kecil, dan hasil pencarian A/B menumpuk vertikal.

@@ -9,6 +9,9 @@ __pycache__/
 # Editor
 .vscode/
 
+# Binary cloudflared (diunduh lokal, jangan di-commit)
+/tools/
+
 # Dataset hasil unduhan/preprocessing (tidak perlu di-commit)
 /mesin_pencarian/data
 data/corpus.csv

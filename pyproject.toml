@@ -1,7 +1,11 @@
 [project]
 name = "web-mesin-pencarian"
 version = "0.1.0"
-description = "Add your description here"
+description = "Information retreival technique using Cosine Similarity, BM25F, and BM25 Okapi"
+authors = [
+    {name = "Fajar Rahmad Jaya",email = "Fajar.Rahmad.Jaya.Profile@gmail.com"},
+    {name = "Mochamad David Ainur Rochman",email = ""},
+]
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

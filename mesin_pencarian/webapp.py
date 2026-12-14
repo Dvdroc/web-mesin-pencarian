@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
-
 from webapp_engine import get_engine
 
 try:
@@ -99,16 +98,19 @@ _list_cache: dict[str, dict] = {}
 
 # ---------------------------------------------------------------- helpers
 def load_queries() -> list[dict]:
+    """Load user query."""
     if QUERIES_PATH.exists():
         return json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
     return []
 
 
 def queries_by_id() -> dict[str, dict]:
+    """Get query by id."""
     return {q["query_id"]: q for q in load_queries()}
 
 
 def count_respondents() -> int:
+    """Count total respondent."""
     if not RESPONSES_PATH.exists() or RESPONSES_PATH.stat().st_size == 0:
         return 0
     with RESPONSES_PATH.open(encoding="utf-8-sig", newline="") as handle:
@@ -146,13 +148,15 @@ def compute_lists(query: dict, k: int = 5) -> dict:
 def _summarize_likert(values: list[str]) -> dict:
     nums = [int(v) for v in values if v in ("1", "2", "3", "4", "5")]
     tm_count = sum(1 for v in values if v == "TM")
+    sd_length = 2
+    agree_pct_length = 4
     if not nums:
         return {"tm_count": tm_count, "mean": None, "sd": None, "agree_pct": None}
     return {
         "tm_count": tm_count,
         "mean": round(sum(nums) / len(nums), 4),
-        "sd": round(statistics.stdev(nums), 4) if len(nums) >= 2 else 0.0,
-        "agree_pct": round(100.0 * sum(1 for x in nums if x >= 4) / len(nums), 2),
+        "sd": round(statistics.stdev(nums), 4) if len(nums) >= sd_length else 0.0,
+        "agree_pct": round(100.0 * sum(1 for x in nums if x >= agree_pct_length) / len(nums), 2),
     }
 
 
@@ -169,7 +173,8 @@ def _distribution(values: list[str], options: tuple[str, ...]) -> list[dict]:
     ]
 
 
-def evaluate(path: Path) -> dict:
+def evaluate(path: Path) -> dict:  # noqa: PLR0915
+    """Get user evaluation."""
     empty = {
         "n_responses": 0,
         "n_respondents": 0,
@@ -266,10 +271,12 @@ def evaluate(path: Path) -> dict:
     overall_delta = round(mean_b - mean_a, 4) if mean_a is not None and mean_b is not None else None
 
     wilcoxon_p = None
+    paired_a_length = 2
+    abs_length = 1e-12
     if (
         wilcoxon is not None
-        and len(paired_a) >= 2
-        and any(abs(b - a) > 1e-12 for a, b in zip(paired_a, paired_b))
+        and len(paired_a) >= paired_a_length
+        and any(abs(b - a) > abs_length for a, b in zip(paired_a, paired_b, strict=False))
     ):
         try:
             wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
@@ -299,15 +306,21 @@ def evaluate(path: Path) -> dict:
         )
 
     respondents = {r["respondent_id"].strip() for r in rows if r.get("respondent_id")}
+    sd_a_length = 2
+    mean_b_length = 2
     return {
         "n_responses": len(rows),
         "n_respondents": len(respondents),
         "meets_min_20": len(respondents) >= TARGET_RESPONDENTS,
         "overall": {
             "mean_a": mean_a,
-            "sd_a": round(statistics.stdev(row_a_means), 4) if len(row_a_means) >= 2 else 0.0,
+            "sd_a": round(statistics.stdev(row_a_means), 4)
+            if len(row_a_means) >= sd_a_length
+            else 0.0,
             "mean_b": mean_b,
-            "sd_b": round(statistics.stdev(row_b_means), 4) if len(row_b_means) >= 2 else 0.0,
+            "sd_b": round(statistics.stdev(row_b_means), 4)
+            if len(row_b_means) >= mean_b_length
+            else 0.0,
             "delta": overall_delta,
             "wilcoxon_p": wilcoxon_p,
         },
@@ -329,11 +342,13 @@ def evaluate(path: Path) -> dict:
 # ---------------------------------------------------------------- routes
 @app.get("/")
 def index():
+    """Get index html."""
     return render_template("index.html")
 
 
 @app.get("/api/search")
 def api_search():
+    """Set api for each search."""
     query = request.args.get("q", "").strip()
     try:
         k = max(1, min(50, int(request.args.get("k", "5"))))
@@ -357,6 +372,7 @@ def api_search():
 
 @app.get("/api/queries")
 def api_queries():
+    """Set api for each queries."""
     return jsonify(
         {
             "queries": load_queries(),
@@ -375,6 +391,7 @@ def api_queries():
 
 @app.get("/api/lists")
 def api_lists():
+    """Set api lists."""
     query_id = request.args.get("qid", "").strip()
     query = queries_by_id().get(query_id)
     if not query:
@@ -387,6 +404,7 @@ def api_lists():
 
 @app.post("/api/questionnaire")
 def api_questionnaire():
+    """Set qpi for questionare."""
     payload = request.get_json(silent=True) or {}
     name = str(payload.get("respondent_name", "")).strip()
     query_id = str(payload.get("query_id", "")).strip()
@@ -449,6 +467,7 @@ def api_questionnaire():
 
 @app.get("/api/eval")
 def api_eval():
+    """Set api for evaluation."""
     with _csv_lock:
         report = evaluate(RESPONSES_PATH)
     return jsonify(report)
@@ -456,6 +475,7 @@ def api_eval():
 
 @app.get("/admin/download/questionnaire")
 def admin_download():
+    """Get questionare results via download."""
     key = os.environ.get("ADMIN_KEY", "")
     if not key or request.args.get("key") != key:
         return Response("Forbidden", status=403)
@@ -470,6 +490,7 @@ def admin_download():
 
 @app.get("/health")
 def health():
+    """Get web health."""
     engine = get_engine()
     ready = engine.init()
     return jsonify({"ready": ready, "engine_error": engine.error})

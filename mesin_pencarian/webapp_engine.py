@@ -14,6 +14,13 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+from constant import merged_dataset_path, processed_data_path
+from preprocessing import PrePorcessing
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
 ROOT = Path(__file__).resolve().parent
 MESIN_DIR = ROOT / "mesin_pencarian"
 if str(MESIN_DIR) not in sys.path:
@@ -21,8 +28,9 @@ if str(MESIN_DIR) not in sys.path:
 
 
 class WebSearchEngine:
+    """Web UI module."""
+
     # Bobot sama dengan CosineSimilarity di mesin_pencarian/cosine_similarity.py
-    WEIGHTS = {"title": 0.40, "abstract": 0.20, "author": 0.10}
     COLUMNS = ("title", "abstract", "author")
 
     def __init__(self) -> None:
@@ -33,17 +41,13 @@ class WebSearchEngine:
         self._pre = None
         self._vectorizers: dict[str, object] = {}
         self._matrices: dict[str, object] = {}
+        self.weights = {"title": 0.40, "abstract": 0.20, "author": 0.10}
 
     def init(self) -> bool:
         """Siapkan dataset + matriks TF-IDF. Aman dipanggil berulang."""
         if self._ready is not None:
             return self._ready
         try:
-            import pandas as pd
-            from constant import merged_dataset_path, processed_data_path
-            from preprocessing import PrePorcessing
-            from sklearn.feature_extraction.text import TfidfVectorizer
-
             if not (os.path.exists(processed_data_path) and os.path.exists(merged_dataset_path)):
                 PrePorcessing().process_dataset()
 
@@ -81,8 +85,6 @@ class WebSearchEngine:
     def _search(self, query: str, method: str, k: int = 5) -> list[dict]:
         if not self.init():
             return []
-        import numpy as np
-        from sklearn.metrics.pairwise import cosine_similarity
 
         query_text = self._query_text(query)
         if not query_text.strip():
@@ -94,7 +96,7 @@ class WebSearchEngine:
         for column in columns:
             query_vec = self._vectorizers[column].transform([query_text])
             similarity = cosine_similarity(self._matrices[column], query_vec).flatten()
-            weight = 1.0 if method == "a" else self.WEIGHTS[column]
+            weight = 1.0 if method == "a" else self.weights[column]
             score += weight * similarity
 
         order = np.argsort(score)[::-1]
@@ -143,7 +145,8 @@ _engine: WebSearchEngine | None = None
 
 
 def get_engine() -> WebSearchEngine:
-    global _engine
+    """Get flask engine."""
+    global _engine  # noqa: PLW0603
     if _engine is None:
         _engine = WebSearchEngine()
     return _engine

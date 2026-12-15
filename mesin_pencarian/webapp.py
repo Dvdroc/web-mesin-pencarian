@@ -22,7 +22,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from webapp_engine import get_engine
+from mesin_pencarian.webapp_engine import get_engine
 
 try:
     from scipy.stats import wilcoxon
@@ -108,6 +108,7 @@ _list_cache: dict[str, dict] = {}
 
 # =========================== fungsi bantu ===========================
 def load_queries() -> list[dict]:
+    """Load user queries from ui."""
     # baca daftar query dari JSON; kalau belum ada, balikin list kosong
     if QUERIES_PATH.exists():
         return json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
@@ -115,6 +116,7 @@ def load_queries() -> list[dict]:
 
 
 def queries_by_id() -> dict[str, dict]:
+    """Sort user queries by ID."""
     # index query biar gampang dicari berdasarkan query_id
     return {q["query_id"]: q for q in load_queries()}
 
@@ -147,6 +149,7 @@ def _dedupe_rows(rows: list[dict]) -> list[dict]:
 
 
 def count_respondents() -> int:
+    """Count total respondent."""
     # jumlah jawaban unik (duplikat sudah dibuang)
     return len(_dedupe_rows(_read_rows()))
 
@@ -193,11 +196,13 @@ def _summarize_likert(values: list[str]) -> dict:
         # semua jawaban TM / kosong
         return {"tm_count": tm_count, "mean": None, "sd": None, "agree_pct": None}
 
+    sd_length = 2
+    agree_pct_length = 4
     return {
         "tm_count": tm_count,
         "mean": round(sum(nums) / len(nums), 4),
-        "sd": round(statistics.stdev(nums), 4) if len(nums) >= 2 else 0.0,
-        "agree_pct": round(100.0 * sum(1 for x in nums if x >= 4) / len(nums), 2),
+        "sd": round(statistics.stdev(nums), 4) if len(nums) >= sd_length else 0.0,
+        "agree_pct": round(100.0 * sum(1 for x in nums if x >= agree_pct_length) / len(nums), 2),
     }
 
 
@@ -261,11 +266,6 @@ def evaluate(path: Path) -> dict:
     for key, text in QUESTIONNAIRE_STATEMENTS:
         sa = _summarize_likert([r[f"a_{key}"].strip() for r in rows])
         sb = _summarize_likert([r[f"b_{key}"].strip() for r in rows])
-        delta = (
-            round(sb["mean"] - sa["mean"], 4)
-            if sa["mean"] is not None and sb["mean"] is not None
-            else None
-        )
         statements_summary.append(
             {
                 "key": key,
@@ -278,7 +278,11 @@ def evaluate(path: Path) -> dict:
                 "sd_b": sb["sd"],
                 "agree_pct_b": sb["agree_pct"],
                 "tm_b": sb["tm_count"],
-                "delta": delta,
+                "delta": (
+                    round(sb["mean"] - sa["mean"], 4)
+                    if sa["mean"] is not None and sb["mean"] is not None
+                    else None
+                ),
             }
         )
 
@@ -292,14 +296,10 @@ def evaluate(path: Path) -> dict:
 
     for row in rows:
         a_nums = [
-            int(row[f"a_{k}"])
-            for k in keys
-            if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
         b_nums = [
-            int(row[f"b_{k}"])
-            for k in keys
-            if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
 
         a_mean = (sum(a_nums) / len(a_nums)) if a_nums else None
@@ -328,23 +328,8 @@ def evaluate(path: Path) -> dict:
 
     mean_a = round(sum(row_a_means) / len(row_a_means), 4) if row_a_means else None
     mean_b = round(sum(row_b_means) / len(row_b_means), 4) if row_b_means else None
-    overall_delta = (
-        round(mean_b - mean_a, 4)
-        if mean_a is not None and mean_b is not None
-        else None
-    )
 
     # uji Wilcoxon cuma bisa kalau ada >=2 pasangan & ada beda skor
-    wilcoxon_p = None
-    if (
-        wilcoxon is not None
-        and len(paired_a) >= 2
-        and any(abs(b - a) > 1e-12 for a, b in zip(paired_a, paired_b))
-    ):
-        try:
-            wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
-        except ValueError:
-            wilcoxon_p = None
 
     # ringkasan per query
     per_query = []
@@ -371,6 +356,8 @@ def evaluate(path: Path) -> dict:
         )
 
     # Di sini "responden" = "jawaban unik" (duplikat sudah dibuang).
+    sd_length = 2
+    wilcoxon_p = wilxocon_test(paired_a, paired_b)
     return {
         "n_responses": len(rows),
         "n_respondents": len(rows),
@@ -379,19 +366,19 @@ def evaluate(path: Path) -> dict:
         "overall": {
             "mean_a": mean_a,
             "sd_a": round(statistics.stdev(row_a_means), 4)
-            if len(row_a_means) >= 2
+            if len(row_a_means) >= sd_length
             else 0.0,
             "mean_b": mean_b,
             "sd_b": round(statistics.stdev(row_b_means), 4)
-            if len(row_b_means) >= 2
+            if len(row_b_means) >= sd_length
             else 0.0,
-            "delta": overall_delta,
+            "delta": round(mean_b - mean_a, 4)
+            if mean_a is not None and mean_b is not None
+            else None,
             "wilcoxon_p": wilcoxon_p,
         },
         "statements": statements_summary,
-        "preferences": _distribution(
-            [r["preference"].strip() for r in rows], PREFERENCE_OPTIONS
-        ),
+        "preferences": _distribution([r["preference"].strip() for r in rows], PREFERENCE_OPTIONS),
         "profile": {
             "search_freq": _distribution(
                 [r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS
@@ -405,14 +392,34 @@ def evaluate(path: Path) -> dict:
     }
 
 
+def wilxocon_test(paired_a, paired_b):
+    """Wilxocon test."""
+    wilcoxon_p = None
+    paired_a_length = 2
+    b_a_total = 1e-12
+    if (
+        wilcoxon is not None
+        and len(paired_a) >= paired_a_length
+        and any(abs(b - a) > b_a_total - 12 for a, b in zip(paired_a, paired_b, strict=False))
+    ):
+        try:
+            wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
+        except ValueError:
+            wilcoxon_p = None
+
+    return wilcoxon_p
+
+
 # =========================== route Flask ===========================
 @app.get("/")
 def index():
+    """Get index.html."""
     return render_template("index.html")
 
 
 @app.get("/api/search")
 def api_search():
+    """Set API for search."""
     query = request.args.get("q", "").strip()
     try:
         k = max(1, min(50, int(request.args.get("k", "5"))))
@@ -437,6 +444,7 @@ def api_search():
 
 @app.get("/api/queries")
 def api_queries():
+    """Set API for user queries."""
     # metadata yang dibutuhin UI kuesioner
     return jsonify(
         {
@@ -456,6 +464,7 @@ def api_queries():
 
 @app.get("/api/lists")
 def api_lists():
+    """Set API for query list."""
     query_id = request.args.get("qid", "").strip()
     query = queries_by_id().get(query_id)
     if not query:
@@ -470,6 +479,7 @@ def api_lists():
 
 @app.post("/api/questionnaire")
 def api_questionnaire():
+    """Set API for questionare."""
     payload = request.get_json(silent=True) or {}
 
     name = str(payload.get("respondent_name", "")).strip()
@@ -533,13 +543,12 @@ def api_questionnaire():
 
         new_count = count_respondents()
 
-    return jsonify(
-        {"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count}
-    )
+    return jsonify({"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count})
 
 
 @app.get("/api/eval")
 def api_eval():
+    """Set API for evaluation."""
     with _csv_lock:
         report = evaluate(RESPONSES_PATH)
     return jsonify(report)
@@ -547,6 +556,7 @@ def api_eval():
 
 @app.get("/admin/download/questionnaire")
 def admin_download():
+    """Download respondent answer."""
     # endpoint download CSV, dilindungi ADMIN_KEY
     key = os.environ.get("ADMIN_KEY", "")
     if not key or request.args.get("key") != key:
@@ -558,14 +568,13 @@ def admin_download():
     return Response(
         RESPONSES_PATH.read_text(encoding="utf-8-sig"),
         mimetype="text/csv",
-        headers={
-            "Content-Disposition": "attachment; filename=questionnaire_responses.csv"
-        },
+        headers={"Content-Disposition": "attachment; filename=questionnaire_responses.csv"},
     )
 
 
 @app.get("/health")
 def health():
+    """Check web health."""
     # dipakai buat ngecek engine udah siap atau belum
     engine = get_engine()
     ready = engine.init()

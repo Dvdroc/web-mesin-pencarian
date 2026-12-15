@@ -1,11 +1,13 @@
 # Web Mesin Pencari Makalah + Kuesioner Evaluasi A/B
 
 Aplikasi web (Python / Flask) untuk mencari makalah ilmiah dan mengevaluasi hasil
-pencarian lewat **kuesioner A/B minimal 20 responden**, sesuai template dosen.
+pencarian lewat **kuesioner A/B minimal 20 responden**, mengikuti template dosen.
 
-- **Daftar A** = TF-IDF cosine pada **abstrak** saja.
-- **Daftar B** = cosine multi-field (**judul 0.4 + abstrak 0.2 + penulis 0.1**).
-- Mesinnya memakai folder `mesin_pencarian/` (preprocessing NLTK + cosine similarity).
+- **Daftar A** = TF-IDF cosine pada **abstrak** saja (baseline).
+- **Daftar B** = **BM25F multi-field** (judul + abstrak + penulis + tahun).
+- Query memakai **WordNet synonym expansion** (dari `preprocessing.py`).
+- Tiap judul hasil punya **link Google Scholar** (dataset NIPS tidak menyimpan URL).
+- Jawaban **duplikat** (nama + query sama) otomatis diabaikan saat evaluasi.
 
 ---
 
@@ -13,77 +15,57 @@ pencarian lewat **kuesioner A/B minimal 20 responden**, sesuai template dosen.
 
 | File / folder | Fungsi |
 |---|---|
-| `webapp.py` | Server Flask: tab pencarian, kuesioner, evaluasi, simpan jawaban |
-| `webapp_engine.py` | Adapter web ke `mesin_pencarian/` (Daftar A & B) |
+| `webapp.py` | Server Flask: pencarian, kuesioner, evaluasi, simpan jawaban |
+| `webapp_engine.py` | Adapter ke `mesin_pencarian/`: Daftar A (TF-IDF) & Daftar B (BM25F) |
 | `templates/index.html` | Tampilan UI 3 tab (tanpa framework JS) |
-| `mesin_pencarian/` | Mesin IR: `preprocessing.py`, `cosine_similarity.py`, `main.py`, `windows_ui.py`, `constant.py` |
-| `data/eval_queries.json` | 5 topik/query uji (`Q01`–`Q05`) untuk kuesioner |
-| `data/questionnaire_responses.csv` | Dibuat otomatis saat responden menyimpan jawaban |
-| `online.ps1` | Script menyalakan web + Cloudflare Tunnel (akses online) |
-| `online.bat` | Klik dua kali untuk menjalankan `online.ps1` |
-| `tools/cloudflared.exe` | Binary Cloudflare Tunnel (tidak di-commit) |
-| `pyproject.toml` / `uv.lock` | Daftar dependensi & versi terkunci |
+| `mesin_pencarian/` | Engine IR: `preprocessing.py`, `cosine_similarity.py`, `bm25_okapi.py`, `bm25f.py`, `constant.py`, `main.py`, `windows_ui.py` |
+| `data/eval_queries.json` | 5 topik/query uji (`Q01`–`Q05`) |
+| `data/questionnaire_responses.csv` | Dibuat otomatis saat responden menyimpan jawaban (tidak di-commit) |
+| `pyproject.toml` / `uv.lock` | Dependensi & versi terkunci |
 | `requirements.txt` | Dependensi minimal (Flask) |
 
----
-
-## 2. Prasyarat
-
-- **Python 3.12 atau lebih baru** (cek: `python --version`)
-- Internet (untuk unduh dependensi + dataset pertama kali)
-- Windows / macOS / Linux
+> File helper lokal (online/tunnel/status) **tidak di-commit** (ada di `.gitignore`).
 
 ---
 
-## 3. Instalasi (sekali saja)
+## 2. Setup environment
 
-Cara cepat, pakai `uv` yang sudah ada di `.venv`:
-
-```powershell
-# dari folder project
-.venv\Scripts\python.exe -m pip install uv   # jika belum ada uv
-.venv\Scripts\uv.exe sync                    # pasang semua dependensi
-```
-
-Atau cara standar `uv`:
+Paling gampang pakai `uv`:
 
 ```powershell
-py -m pip install --user pipx
-py -m pipx ensurepath
-pipx install uv
 uv sync
+uv sync --all-groups   # opsional (dev/lint)
 ```
 
-> `.venv/` tidak perlu di-commit (sudah di `.gitignore`). Boleh dibuat ulang kapan saja.
+Atau pakai `.venv` yang sudah ada:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
 ---
 
-## 4. Menjalankan web
+## 3. Jalankan web
 
 ```powershell
 .venv\Scripts\python.exe webapp.py
 ```
 
-Buka **http://127.0.0.1:5000**
+Buka **http://127.0.0.1:5000**.
 
-Saat pertama kali dijalankan, aplikasi mengunduh dataset **NIPS Papers** dari Kaggle
-(±141 MB) dan memprosesnya. Ini butuh internet dan bisa beberapa menit. Setelah itu
-hasilnya disimpan di `mesin_pencarian/data/` sehingga run berikutnya cepat.
-
-Contoh run dengan `uv`:
-
-```powershell
-uv run python webapp.py
-```
+Saat pertama kali dipakai, engine mengunduh dataset **NIPS Papers** dari Kaggle
+(±141 MB) lalu menyiapkan `mesin_pencarian/data/processed_data.parquet` dan
+`merged_data.parquet`. Butuh internet dan bisa beberapa menit; run berikutnya cepat.
 
 ---
 
-## 5. Cara pakai (3 tab)
+## 4. Cara pakai (3 tab)
 
 ### Tab 1 — Pencarian Makalah
 1. Ketik query (mis. `deep learning image classification`).
 2. Pilih jumlah hasil (Top 5 / 10 / 20), klik **Cari**.
-3. Hasil **Daftar A** dan **Daftar B** tampil berdampingan beserta skor dan abstrak.
+3. Hasil **Daftar A** (TF-IDF) dan **Daftar B** (BM25F) tampil berdampingan.
+4. Klik judul untuk membuka **Google Scholar** (link pencarian makalah).
 
 ### Tab 2 — Kuesioner Evaluasi (20 responden)
 1. Isi **Nama / NIM**.
@@ -97,93 +79,25 @@ uv run python webapp.py
 Tombol **Cetak / PDF** tersedia untuk versi cetak (2 halaman).
 
 ### Tab 3 — Hasil Evaluasi
-Menampilkan otomatis: jumlah responden, mean/SD, `% Setuju`, jumlah `TM`,
+Menampilkan: jumlah responden (jawaban unik), mean/SD, `% Setuju`, jumlah `TM`,
 **Delta (B − A)**, uji **Wilcoxon**, distribusi preferensi, profil responden,
-ringkasan per query, dan alasan Q6.
-
-Tab ini **auto-refresh tiap 5 detik** selama tab aktif, jadi angka langsung berubah
-saat ada responden baru menyimpan jawaban. Tombol **Muat Ulang Metrik** tetap tersedia.
+ringkasan per query, dan alasan Q6. Tab ini **auto-refresh tiap 5 detik**.
 
 ---
 
-## 6. Akses online tanpa sewa server (Cloudflare Tunnel)
+## 5. Duplikat & penilaian
 
-Bisa diakses dari mana saja lewat **Cloudflare Quick Tunnel** — tidak perlu akun
-Cloudflare dan tidak perlu hosting. Komputer kamu tetap jadi server; Cloudflare hanya
-meneruskan akses dari internet ke `localhost:5000`.
-
-**Cara paling gampang (double-click):**
-
-1. Buka folder project di File Explorer.
-2. **Klik dua kali `online.bat`**.
-3. Tunggu, lalu salin URL `https://xxxx.trycloudflare.com` yang muncul.
-4. Bagikan URL ke responden (jangan tutup jendela yang terbuka).
-
-**Cara lewat PowerShell (alternatif):**
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\online.ps1
-```
-
-Script akan menyalakan web lalu membuka tunnel. Salin URL yang muncul, contoh:
-
-```
-https://kata-acak-panjang.trycloudflare.com
-```
-
-Bagikan URL itu ke responden.
-
-**Cara manual:**
-```powershell
-# terminal 1: jalankan web
-.venv\Scripts\python.exe webapp.py
-
-# terminal 2: buka tunnel
-tools\cloudflared.exe tunnel --url http://127.0.0.1:5000
-```
-
-Catatan:
-- Biarkan kedua proses (web + tunnel) tetap jalan selama responden mengisi.
-- URL Quick Tunnel **sementara** dan berubah setiap tunnel dijalankan ulang.
-- Cloudflare kadang menampilkan halaman peringatan sekali; klik lanjutkan.
-- Data jawaban tetap tersimpan **lokal** di `data/questionnaire_responses.csv`.
-
-### Alternatif: satu Wi-Fi saja (tanpa internet)
-
-```powershell
-$env:HOST="0.0.0.0"; .venv\Scripts\python.exe webapp.py
-```
-
-Cari IP lokal (`ipconfig`), lalu bagikan `http://<IP-LOKAL>:5000`. Contoh:
-`http://192.168.1.10:5000`.
+- Duplikat ditentukan dari **(nama responden + query_id)**: pengiriman pertama dipakai,
+  sisanya diabaikan.
+- Jumlah **responden = jumlah jawaban unik** (setelah duplikat dibuang).
+- Nilai **`TM`** (Tidak dapat menilai) tidak dihitung ke mean, tetapi dicatat.
+- Uji **Wilcoxon** memakai mean Likert per responden (butuh `scipy`).
 
 ---
 
-## 7. Mengambil hasil kuesioner
+## 6. Mengubah topik / query kuesioner
 
-- Data tersimpan otomatis di **`data/questionnaire_responses.csv`**.
-- Unduh lewat web (set password admin dulu):
-
-```powershell
-$env:ADMIN_KEY="rahasia"; .venv\Scripts\python.exe webapp.py
-```
-
-lalu buka: `http://127.0.0.1:5000/admin/download/questionnaire?key=rahasia`
-
-- Format kolom CSV:
-
-```
-respondent_id, respondent_name, query_id, query_text, search_freq,
-topic_familiarity, a_s1..a_s6, b_s1..b_s6, preference, reason, timestamp
-```
-
-> Unduh berkala. File ini akan tertimpa/bertambah setiap ada responden baru.
-
----
-
-## 8. Mengubah topik / query kuesioner
-
-Edit **`data/eval_queries.json`**. Setiap entri berisi:
+Edit `data/eval_queries.json`:
 
 ```json
 {
@@ -193,15 +107,55 @@ Edit **`data/eval_queries.json`**. Setiap entri berisi:
 }
 ```
 
-- `query_text` = kata kunci yang dicari engine.
-- `intent` = penjelasan maksud, ditampilkan ke responden.
-- Jumlah query bebas (tidak harus 5).
+`query_text` = kata kunci yang dicari; `intent` = penjelasan maksud untuk responden.
+
+---
+
+## 7. Data & hasil
+
+- Korpus: NIPS Papers (`kagglehub`), disimpan di `mesin_pencarian/data/` (tidak di-commit).
+- Jawaban: `data/questionnaire_responses.csv` (tidak di-commit; backup berkala).
+- Unduh lewat web (set `ADMIN_KEY` dulu):
+
+```powershell
+$env:ADMIN_KEY="rahasia"; .venv\Scripts\python.exe webapp.py
+```
+
+lalu buka `/admin/download/questionnaire?key=rahasia`.
+
+Kolom CSV:
+```
+respondent_id, respondent_name, query_id, query_text, search_freq,
+topic_familiarity, a_s1..a_s6, b_s1..b_s6, preference, reason, timestamp
+```
+
+---
+
+## 8. Akses online (opsional)
+
+Bisa dibagikan lewat **Cloudflare Quick Tunnel** (tanpa akun/hosting). Jalankan web,
+lalu di terminal lain:
+
+```powershell
+tools\cloudflared.exe tunnel --url http://127.0.0.1:5000 --protocol http2 --edge-ip-version 4
+```
+
+Salin URL `https://xxxx.trycloudflare.com` yang muncul. Catatan:
+- URL Quick Tunnel **sementara** dan berubah tiap dijalankan ulang.
+- Biarkan proses web + tunnel tetap hidup selama responden mengisi.
+- Data jawaban tetap tersimpan lokal.
+
+Alternatif satu Wi-Fi (tanpa internet):
+
+```powershell
+$env:HOST="0.0.0.0"; .venv\Scripts\python.exe webapp.py
+```
+
+Bagikan `http://<IP-LOKAL>:5000`.
 
 ---
 
 ## 9. Tampilan desktop (opsional)
-
-Mesin yang sama juga punya UI desktop PySide6:
 
 ```powershell
 cd mesin_pencarian
@@ -210,45 +164,22 @@ uv run python main.py
 
 ---
 
-## 10. Update Python utama & sinkronkan `.venv`
-
-`.venv` terikat ke versi Python saat dibuat. Jika Python utama di-update, venv
-harus dibuat ulang.
-
-```powershell
-winget install --id Python.Python.3.14 -e   # ganti versi sesuai terbaru
-py -0p                                       # lihat versi terpasang
-# ubah isi .python-version ke versi terbaru, mis. 3.14
-deactivate
-Remove-Item -Recurse -Force .venv
-py -3.14 -m venv .venv
-.venv\Scripts\python.exe -m pip install uv
-.venv\Scripts\uv.exe sync
-```
-
-> Hentikan dulu proses yang sedang memakai `.venv` sebelum menghapusnya.
-
----
-
-## 11. Troubleshooting
+## 10. Troubleshooting
 
 | Masalah | Solusi |
 |---|---|
-| `ModuleNotFoundError: No module named 'flask'` | Pastikan menjalankan `.venv\Scripts\python.exe webapp.py`, bukan `py` global |
-| `Mesin pencarian belum siap: ... output_dir is not empty` | Unduhan dataset parsial. Hentikan server, hapus isi `mesin_pencarian/data/dataset`, jalankan ulang |
-| Hasil pencarian kosong | Pastikan `processed_data.parquet` & `merged_data.parquet` sudah ada / preprocessing selesai |
-| Unduhan kagglehub gagal / `ChunkedEncodingError` | Jaringan putus; jalankan ulang, akan mengunduh ulang otomatis |
-| `FileExistsError: output_dir is not empty` | Sudah ditangani di `preprocessing.py` (force_download), cukup jalankan ulang |
-| Server tidak bisa dibuka dari HP/teman | Jalankan dengan `HOST=0.0.0.0`, cek firewall Windows, pastikan satu Wi-Fi |
+| `ModuleNotFoundError: No module named 'flask'` | Jalankan `.venv\Scripts\python.exe webapp.py`, bukan `py` global |
+| `output_dir is not empty` saat unduh dataset | Unduhan parsial; jalankan ulang (preprocessing sudah `force_download`) |
+| Hasil pencarian kosong | Pastikan `processed_data.parquet` & `merged_data.parquet` sudah ada |
+| Cloudflare `status 429` | Batas sementara Quick Tunnel; tunggu beberapa menit lalu coba lagi |
+| `DNS_PROBE_FINISHED_NXDOMAIN` | URL tunnel sudah mati / cache DNS. Pakai URL terbaru, `ipconfig /flushdns`, atau ganti DNS ke 1.1.1.1 |
+| WordNet error | `download_nltk_data()` di `preprocessing.py` mengunduh punkt/punkt_tab/wordnet saat init |
 
 ---
 
-## 12. Catatan desain
+## 11. Catatan desain
 
-- Responden menilai **dua daftar** hasil atas query yang sama; urutan tetap:
-  A = TF-IDF abstrak, B = cosine multi-field.
-- Nilai **`TM`** (Tidak dapat menilai) tidak dihitung ke mean, tetapi dicatat.
-- Uji **Wilcoxon** memakai mean Likert per responden dan membutuhkan `scipy`.
-- Satu responden dinilai per baris; target minimal **20 responden**.
-- **UI responsif**: nyaman dipakai dari HP. Tabel Likert & tabel evaluasi bisa digeser
-  horizontal di layar kecil, dan hasil pencarian A/B menumpuk vertikal.
+- Responden menilai **dua daftar** atas query yang sama; A = TF-IDF abstrak, B = BM25F.
+- Query memakai **WordNet synonym expansion** dari `preprocessing.py`.
+- Kartu hasil punya micro-interactions (hover, fade-in, loading state) dan responsif di HP.
+- Satu baris = satu jawaban; jumlah responden dihitung dari jawaban unik.

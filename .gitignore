@@ -12,6 +12,11 @@ __pycache__/
 # Binary cloudflared (diunduh lokal, jangan di-commit)
 /tools/
 
+# URL tunnel & log sementara
+url-terkini.txt
+tunnel.out.log
+tunnel.err.log
+
 # Dataset hasil unduhan/preprocessing (tidak perlu di-commit)
 /mesin_pencarian/data
 data/corpus.csv
@@ -21,3 +26,13 @@ data/papers.csv
 judgments.csv
 preferensi.csv
 data/questionnaire_responses.csv
+
+# Helper lokal (online/tunnel/wifi/status) - tidak perlu di-commit
+online.bat
+online.ps1
+stop-online.bat
+stop-online.ps1
+kembalikan-wifi.bat
+kembalikan-wifi.ps1
+cek-status.bat
+cek-status.ps1

@@ -1,11 +1,12 @@
-"""Web UI + kuesioner A/B untuk mesin pencari makalah (``mesin_pencarian``).
+"""Server web buat mesin pencari makalah + kuesioner evaluasi A/B.
 
-Jalankan:
+Cara jalanin:
     python webapp.py
-lalu buka http://127.0.0.1:5000
+terus buka http://127.0.0.1:5000
 
-Daftar A = TF-IDF cosine abstrak saja.
-Daftar B = cosine multi-field (judul + abstrak + penulis).
+Catatan metode:
+- Daftar A = TF-IDF cosine (abstrak saja)
+- Daftar B = cosine multi-field (judul + abstrak + penulis)
 """
 
 from __future__ import annotations
@@ -25,16 +26,17 @@ from webapp_engine import get_engine
 
 try:
     from scipy.stats import wilcoxon
-except ImportError:  # pragma: no cover - scipy opsional
+except ImportError:  # scipy belum tentu ada, jadi jangan bikin server gagal start
     wilcoxon = None
 
+# --- path & setting dasar ---
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 QUERIES_PATH = DATA_DIR / "eval_queries.json"
 RESPONSES_PATH = DATA_DIR / "questionnaire_responses.csv"
-
 TARGET_RESPONDENTS = 20
 
+# opsi jawaban kuesioner, disamain sama template dari dosen
 SEARCH_FREQ_OPTIONS = (
     "Tidak pernah",
     "Jarang",
@@ -56,6 +58,8 @@ PREFERENCE_OPTIONS = (
     "Tidak dapat menilai",
 )
 LIKERT_OPTIONS = ("1", "2", "3", "4", "5", "TM")
+
+# 6 pernyataan yang dinilai responden buat tiap daftar
 QUESTIONNAIRE_STATEMENTS = (
     ("s1", "Makalah pada peringkat pertama sesuai dengan maksud pencarian."),
     (
@@ -67,6 +71,8 @@ QUESTIONNAIRE_STATEMENTS = (
     ("s5", "Judul dan cuplikan abstrak membantu saya menilai relevansi makalah."),
     ("s6", "Secara keseluruhan, saya puas dengan hasil pada daftar ini."),
 )
+
+# urutan kolom waktu jawaban disimpan ke CSV
 CSV_HEADER = [
     "respondent_id",
     "respondent_name",
@@ -93,36 +99,70 @@ CSV_HEADER = [
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-mesin-pencarian")
+
+# lock ini penting biar nulis CSV gak tabrakan kalau ada beberapa responden sekaligus
 _csv_lock = threading.Lock()
+# hasil pencarian A/B di-cache per query biar gak bolak-balik hitung
 _list_cache: dict[str, dict] = {}
 
 
-# ---------------------------------------------------------------- helpers
+# =========================== fungsi bantu ===========================
 def load_queries() -> list[dict]:
+    # baca daftar query dari JSON; kalau belum ada, balikin list kosong
     if QUERIES_PATH.exists():
         return json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
     return []
 
 
 def queries_by_id() -> dict[str, dict]:
+    # index query biar gampang dicari berdasarkan query_id
     return {q["query_id"]: q for q in load_queries()}
 
 
-def count_respondents() -> int:
+def _read_rows() -> list[dict]:
+    # baca semua baris jawaban dari CSV
     if not RESPONSES_PATH.exists() or RESPONSES_PATH.stat().st_size == 0:
-        return 0
-    with RESPONSES_PATH.open(encoding="utf-8-sig", newline="") as handle:
-        return len(
-            {
-                row["respondent_id"].strip()
-                for row in csv.DictReader(handle)
-                if row.get("respondent_id")
-            }
-        )
+        return []
+
+    with RESPONSES_PATH.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _dedupe_rows(rows: list[dict]) -> list[dict]:
+    """Buang duplikat: satu responden = satu jawaban per query.
+
+    Key = (nama responden, query_id). Pengiriman pertama dipertahankan.
+    """
+    seen: set[tuple[str, str]] = set()
+    unique: list[dict] = []
+
+    for row in rows:
+        key = (row["respondent_name"].strip().casefold(), row["query_id"].strip())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(row)
+
+    return unique
+
+
+def count_respondents() -> int:
+    # jumlah jawaban unik (duplikat sudah dibuang)
+    return len(_dedupe_rows(_read_rows()))
+
+
+def _next_respondent_id(rows: list[dict]) -> str:
+    # ID tetap urut walau ada duplikat, biar gak tabrakan
+    max_id = 0
+    for row in rows:
+        rid = (row.get("respondent_id") or "").strip()
+        if rid.startswith("R") and rid[1:].isdigit():
+            max_id = max(max_id, int(rid[1:]))
+    return f"R{max_id + 1:03d}"
 
 
 def compute_lists(query: dict, k: int = 5) -> dict:
-    """Hitung Daftar A & B untuk satu query, di-cache per query_id."""
+    """Hitung top-k Daftar A & B buat satu query (hasilnya di-cache)."""
     query_id = query["query_id"]
     if query_id in _list_cache:
         return _list_cache[query_id]
@@ -130,6 +170,7 @@ def compute_lists(query: dict, k: int = 5) -> dict:
     engine = get_engine()
     list_a = engine.search_a(query["query_text"], k=k)
     list_b = engine.search_b(query["query_text"], k=k)
+
     payload = {
         "query_id": query_id,
         "query_text": query["query_text"],
@@ -142,12 +183,16 @@ def compute_lists(query: dict, k: int = 5) -> dict:
     return payload
 
 
-# ---------------------------------------------------------------- evaluation
+# =========================== hitung evaluasi ===========================
 def _summarize_likert(values: list[str]) -> dict:
+    # ringkas jawaban likert: rata-rata, sd, persen setuju, dan jumlah TM
     nums = [int(v) for v in values if v in ("1", "2", "3", "4", "5")]
     tm_count = sum(1 for v in values if v == "TM")
+
     if not nums:
+        # semua jawaban TM / kosong
         return {"tm_count": tm_count, "mean": None, "sd": None, "agree_pct": None}
+
     return {
         "tm_count": tm_count,
         "mean": round(sum(nums) / len(nums), 4),
@@ -157,6 +202,7 @@ def _summarize_likert(values: list[str]) -> dict:
 
 
 def _distribution(values: list[str], options: tuple[str, ...]) -> list[dict]:
+    # hitung frekuensi & persentase tiap opsi (dipakai buat Q1, Q2, Q5)
     counts = Counter(values)
     total = len(values) or 1
     return [
@@ -170,9 +216,11 @@ def _distribution(values: list[str], options: tuple[str, ...]) -> list[dict]:
 
 
 def evaluate(path: Path) -> dict:
+    """Baca CSV jawaban terus rangkum jadi statistik buat dashboard."""
     empty = {
         "n_responses": 0,
         "n_respondents": 0,
+        "n_duplicates_removed": 0,
         "meets_min_20": False,
         "overall": {
             "mean_a": None,
@@ -191,15 +239,24 @@ def evaluate(path: Path) -> dict:
         "per_query": [],
         "reasons": [],
     }
+
+    # belum ada data -> balikin struktur kosong biar UI tetap aman
     if not path.exists() or path.stat().st_size == 0:
         return empty
 
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        raw_rows = list(csv.DictReader(f))
+
+    # Buang jawaban duplikat (nama + query sama); yang pertama dipakai.
+    rows = _dedupe_rows(raw_rows)
+    n_duplicates_removed = len(raw_rows) - len(rows)
+
     if not rows:
         return empty
 
     keys = [key for key, _ in QUESTIONNAIRE_STATEMENTS]
+
+    # rangkum per pernyataan (A vs B)
     statements_summary = []
     for key, text in QUESTIONNAIRE_STATEMENTS:
         sa = _summarize_likert([r[f"a_{key}"].strip() for r in rows])
@@ -225,6 +282,7 @@ def evaluate(path: Path) -> dict:
             }
         )
 
+    # kumpulin skor per baris responden + data buat uji Wilcoxon
     row_a_means: list[float] = []
     row_b_means: list[float] = []
     paired_a: list[float] = []
@@ -234,13 +292,19 @@ def evaluate(path: Path) -> dict:
 
     for row in rows:
         a_nums = [
-            int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"a_{k}"])
+            for k in keys
+            if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
         b_nums = [
-            int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"b_{k}"])
+            for k in keys
+            if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
+
         a_mean = (sum(a_nums) / len(a_nums)) if a_nums else None
         b_mean = (sum(b_nums) / len(b_nums)) if b_nums else None
+
         if a_mean is not None:
             row_a_means.append(a_mean)
         if b_mean is not None:
@@ -248,6 +312,7 @@ def evaluate(path: Path) -> dict:
         if a_mean is not None and b_mean is not None:
             paired_a.append(a_mean)
             paired_b.append(b_mean)
+
         by_query[row["query_id"].strip()].append((row, a_mean, b_mean))
 
         reason = (row.get("reason") or "").strip()
@@ -263,8 +328,13 @@ def evaluate(path: Path) -> dict:
 
     mean_a = round(sum(row_a_means) / len(row_a_means), 4) if row_a_means else None
     mean_b = round(sum(row_b_means) / len(row_b_means), 4) if row_b_means else None
-    overall_delta = round(mean_b - mean_a, 4) if mean_a is not None and mean_b is not None else None
+    overall_delta = (
+        round(mean_b - mean_a, 4)
+        if mean_a is not None and mean_b is not None
+        else None
+    )
 
+    # uji Wilcoxon cuma bisa kalau ada >=2 pasangan & ada beda skor
     wilcoxon_p = None
     if (
         wilcoxon is not None
@@ -276,6 +346,7 @@ def evaluate(path: Path) -> dict:
         except ValueError:
             wilcoxon_p = None
 
+    # ringkasan per query
     per_query = []
     for query_id in sorted(by_query):
         items = by_query[query_id]
@@ -283,6 +354,7 @@ def evaluate(path: Path) -> dict:
         qa = [a for _, a, _ in items if a is not None]
         qb = [b for _, _, b in items if b is not None]
         prefs = Counter(r["preference"].strip() for r, _, _ in items)
+
         per_query.append(
             {
                 "query_id": query_id,
@@ -298,21 +370,28 @@ def evaluate(path: Path) -> dict:
             }
         )
 
-    respondents = {r["respondent_id"].strip() for r in rows if r.get("respondent_id")}
+    # Di sini "responden" = "jawaban unik" (duplikat sudah dibuang).
     return {
         "n_responses": len(rows),
-        "n_respondents": len(respondents),
-        "meets_min_20": len(respondents) >= TARGET_RESPONDENTS,
+        "n_respondents": len(rows),
+        "n_duplicates_removed": n_duplicates_removed,
+        "meets_min_20": len(rows) >= TARGET_RESPONDENTS,
         "overall": {
             "mean_a": mean_a,
-            "sd_a": round(statistics.stdev(row_a_means), 4) if len(row_a_means) >= 2 else 0.0,
+            "sd_a": round(statistics.stdev(row_a_means), 4)
+            if len(row_a_means) >= 2
+            else 0.0,
             "mean_b": mean_b,
-            "sd_b": round(statistics.stdev(row_b_means), 4) if len(row_b_means) >= 2 else 0.0,
+            "sd_b": round(statistics.stdev(row_b_means), 4)
+            if len(row_b_means) >= 2
+            else 0.0,
             "delta": overall_delta,
             "wilcoxon_p": wilcoxon_p,
         },
         "statements": statements_summary,
-        "preferences": _distribution([r["preference"].strip() for r in rows], PREFERENCE_OPTIONS),
+        "preferences": _distribution(
+            [r["preference"].strip() for r in rows], PREFERENCE_OPTIONS
+        ),
         "profile": {
             "search_freq": _distribution(
                 [r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS
@@ -326,7 +405,7 @@ def evaluate(path: Path) -> dict:
     }
 
 
-# ---------------------------------------------------------------- routes
+# =========================== route Flask ===========================
 @app.get("/")
 def index():
     return render_template("index.html")
@@ -343,6 +422,7 @@ def api_search():
     engine = get_engine()
     list_a = engine.search_a(query, k=k) if query else []
     list_b = engine.search_b(query, k=k) if query else []
+
     return jsonify(
         {
             "query": query,
@@ -357,6 +437,7 @@ def api_search():
 
 @app.get("/api/queries")
 def api_queries():
+    # metadata yang dibutuhin UI kuesioner
     return jsonify(
         {
             "queries": load_queries(),
@@ -379,15 +460,18 @@ def api_lists():
     query = queries_by_id().get(query_id)
     if not query:
         return jsonify({"error": "Query tidak ditemukan."}), 404
+
     payload = compute_lists(query)
     if payload.get("engine_error"):
         return jsonify({"error": payload["engine_error"], **payload}), 503
+
     return jsonify(payload)
 
 
 @app.post("/api/questionnaire")
 def api_questionnaire():
     payload = request.get_json(silent=True) or {}
+
     name = str(payload.get("respondent_name", "")).strip()
     query_id = str(payload.get("query_id", "")).strip()
     search_freq = str(payload.get("search_freq", "")).strip()
@@ -397,6 +481,7 @@ def api_questionnaire():
     a_ratings = payload.get("a_ratings") or {}
     b_ratings = payload.get("b_ratings") or {}
 
+    # validasi input dasar dulu
     queries = queries_by_id()
     if (
         not name
@@ -409,6 +494,7 @@ def api_questionnaire():
             {"error": "Lengkapi Nama/NIM, Topik, Profil Responden, dan Pilihan Daftar."}
         ), 400
 
+    # semua skor likert wajib diisi (1-5 atau TM)
     keys = [key for key, _ in QUESTIONNAIRE_STATEMENTS]
     a_values = [str(a_ratings.get(k, "")).strip() for k in keys]
     b_values = [str(b_ratings.get(k, "")).strip() for k in keys]
@@ -418,13 +504,15 @@ def api_questionnaire():
         ), 400
 
     timestamp = datetime.now(UTC).isoformat(timespec="seconds")
+
+    # tulis jawaban ke CSV (pakai lock biar aman kalau rame)
     with _csv_lock:
         RESPONSES_PATH.parent.mkdir(parents=True, exist_ok=True)
-        existing = count_respondents()
-        respondent_id = f"R{existing + 1:03d}"
+        respondent_id = _next_respondent_id(_read_rows())
+
         write_header = not RESPONSES_PATH.exists() or RESPONSES_PATH.stat().st_size == 0
-        with RESPONSES_PATH.open("a", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
+        with RESPONSES_PATH.open("a", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
             if write_header:
                 writer.writerow(CSV_HEADER)
             writer.writerow(
@@ -442,9 +530,12 @@ def api_questionnaire():
                     timestamp,
                 ]
             )
+
         new_count = count_respondents()
 
-    return jsonify({"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count})
+    return jsonify(
+        {"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count}
+    )
 
 
 @app.get("/api/eval")
@@ -456,20 +547,26 @@ def api_eval():
 
 @app.get("/admin/download/questionnaire")
 def admin_download():
+    # endpoint download CSV, dilindungi ADMIN_KEY
     key = os.environ.get("ADMIN_KEY", "")
     if not key or request.args.get("key") != key:
         return Response("Forbidden", status=403)
+
     if not RESPONSES_PATH.exists():
         return Response("Belum ada data.", status=404)
+
     return Response(
         RESPONSES_PATH.read_text(encoding="utf-8-sig"),
         mimetype="text/csv",
-        headers={"Content-Disposition": "attachment; filename=questionnaire_responses.csv"},
+        headers={
+            "Content-Disposition": "attachment; filename=questionnaire_responses.csv"
+        },
     )
 
 
 @app.get("/health")
 def health():
+    # dipakai buat ngecek engine udah siap atau belum
     engine = get_engine()
     ready = engine.init()
     return jsonify({"ready": ready, "engine_error": engine.error})

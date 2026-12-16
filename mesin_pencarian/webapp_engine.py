@@ -14,6 +14,15 @@ import sys
 from pathlib import Path
 from urllib.parse import quote_plus
 
+import numpy as np
+import pandas as pd
+from bm25_okapi import BM25Okapi
+from bm25f import BM25F
+from constant import merged_dataset_path, processed_data_path
+from preprocessing import PrePorcessing
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
 ROOT = Path(__file__).resolve().parent
 MESIN_DIR = ROOT
 
@@ -24,8 +33,9 @@ if str(MESIN_DIR) not in sys.path:
 
 
 class WebSearchEngine:
+    """Web UI module."""
+
     # bobot field buat cosine multi-field (A tetap pakai abstrak saja)
-    WEIGHTS = {"title": 0.40, "abstract": 0.20, "author": 0.10}
     COLUMNS = ("title", "abstract", "author")
 
     def __init__(self) -> None:
@@ -38,6 +48,7 @@ class WebSearchEngine:
         self._tfidf_matrix: dict[str, object] = {}
         self._bm25f = None
         self._bm25_okapi = None
+        self.weight = {"title": 0.40, "abstract": 0.20, "author": 0.10}
 
     def init(self) -> bool:
         """Load dataset + bikin matriks TF-IDF. Aman dipanggil berkali-kali."""
@@ -45,16 +56,8 @@ class WebSearchEngine:
             return self._ready
 
         try:
-            import pandas as pd
-            from constant import merged_dataset_path, processed_data_path
-            from preprocessing import PrePorcessing
-            from sklearn.feature_extraction.text import TfidfVectorizer
-
             # kalau parquet belum ada, jalanin preprocessing dulu
-            if not (
-                os.path.exists(processed_data_path)
-                and os.path.exists(merged_dataset_path)
-            ):
+            if not (os.path.exists(processed_data_path) and os.path.exists(merged_dataset_path)):
                 PrePorcessing().process_dataset()
 
             self._pre = PrePorcessing()
@@ -104,9 +107,6 @@ class WebSearchEngine:
         if not self.init():
             return []
 
-        import numpy as np
-        from sklearn.metrics.pairwise import cosine_similarity
-
         query_text = self._query_text(query)
         if not query_text.strip():
             return []
@@ -135,8 +135,6 @@ class WebSearchEngine:
     def _get_bm25f(self):
         # BM25F dari mesin_pencarian, index-nya di-cache sendiri (joblib)
         if self._bm25f is None:
-            from bm25f import BM25F
-
             self._bm25f = BM25F()
         return self._bm25f
 
@@ -154,8 +152,6 @@ class WebSearchEngine:
     def _get_bm25_okapi(self):
         # BM25 Okapi dari mesin_pencarian, index-nya juga di-cache (joblib)
         if self._bm25_okapi is None:
-            from bm25_okapi import BM25Okapi
-
             self._bm25_okapi = BM25Okapi()
         return self._bm25_okapi
 
@@ -249,8 +245,9 @@ _engine: WebSearchEngine | None = None
 
 
 def get_engine() -> WebSearchEngine:
+    """Get web enginge."""
     # singleton, biar engine + cache cuma dibuat sekali
-    global _engine
+    global _engine  # noqa: PLW0603
     if _engine is None:
         _engine = WebSearchEngine()
     return _engine

@@ -21,7 +21,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
-
 from webapp_engine import get_engine
 
 try:
@@ -118,6 +117,7 @@ _list_cache: dict[str, dict] = {}
 
 # =========================== fungsi bantu ===========================
 def load_queries() -> list[dict]:
+    """Load user queries."""
     # baca daftar query dari JSON; kalau belum ada, balikin list kosong
     if QUERIES_PATH.exists():
         return json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
@@ -125,6 +125,7 @@ def load_queries() -> list[dict]:
 
 
 def queries_by_id() -> dict[str, dict]:
+    """Get user queries by id."""
     # index query biar gampang dicari berdasarkan query_id
     return {q["query_id"]: q for q in load_queries()}
 
@@ -157,6 +158,7 @@ def _dedupe_rows(rows: list[dict]) -> list[dict]:
 
 
 def count_respondents() -> int:
+    """Cound user respondent."""
     # jumlah jawaban unik (duplikat sudah dibuang)
     return len(_dedupe_rows(_read_rows()))
 
@@ -208,11 +210,13 @@ def _summarize_likert(values: list[str]) -> dict:
         # semua jawaban TM / kosong
         return {"tm_count": tm_count, "mean": None, "sd": None, "agree_pct": None}
 
+    sd_length = 2
+    agree_pct = 4
     return {
         "tm_count": tm_count,
         "mean": round(sum(nums) / len(nums), 4),
-        "sd": round(statistics.stdev(nums), 4) if len(nums) >= 2 else 0.0,
-        "agree_pct": round(100.0 * sum(1 for x in nums if x >= 4) / len(nums), 2),
+        "sd": round(statistics.stdev(nums), 4) if len(nums) >= sd_length else 0.0,
+        "agree_pct": round(100.0 * sum(1 for x in nums if x >= agree_pct) / len(nums), 2),
     }
 
 
@@ -230,7 +234,7 @@ def _distribution(values: list[str], options: tuple[str, ...]) -> list[dict]:
     ]
 
 
-def evaluate(path: Path) -> dict:
+def evaluate(path: Path) -> dict:  # noqa: PLR0915
     """Baca CSV jawaban terus rangkum jadi statistik buat dashboard."""
     empty = {
         "n_responses": 0,
@@ -309,14 +313,10 @@ def evaluate(path: Path) -> dict:
 
     for row in rows:
         a_nums = [
-            int(row[f"a_{k}"])
-            for k in keys
-            if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
         b_nums = [
-            int(row[f"b_{k}"])
-            for k in keys
-            if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
 
         a_mean = (sum(a_nums) / len(a_nums)) if a_nums else None
@@ -347,18 +347,16 @@ def evaluate(path: Path) -> dict:
 
     mean_a = round(sum(row_a_means) / len(row_a_means), 4) if row_a_means else None
     mean_b = round(sum(row_b_means) / len(row_b_means), 4) if row_b_means else None
-    overall_delta = (
-        round(mean_b - mean_a, 4)
-        if mean_a is not None and mean_b is not None
-        else None
-    )
+    overall_delta = round(mean_b - mean_a, 4) if mean_a is not None and mean_b is not None else None
 
     # uji Wilcoxon cuma bisa kalau ada >=2 pasangan & ada beda skor
     wilcoxon_p = None
+    paired_a_length = 2
+    b_a_totals = 1e-12
     if (
         wilcoxon is not None
-        and len(paired_a) >= 2
-        and any(abs(b - a) > 1e-12 for a, b in zip(paired_a, paired_b))
+        and len(paired_a) >= paired_a_length
+        and any(abs(b - a) > b_a_totals for a, b in zip(paired_a, paired_b, strict=False))
     ):
         try:
             wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
@@ -425,6 +423,7 @@ def evaluate(path: Path) -> dict:
         )
 
     # Di sini "responden" = "jawaban unik" (duplikat sudah dibuang).
+    sd_length = 2
     return {
         "n_responses": len(rows),
         "n_respondents": len(rows),
@@ -433,19 +432,17 @@ def evaluate(path: Path) -> dict:
         "overall": {
             "mean_a": mean_a,
             "sd_a": round(statistics.stdev(row_a_means), 4)
-            if len(row_a_means) >= 2
+            if len(row_a_means) >= sd_length
             else 0.0,
             "mean_b": mean_b,
             "sd_b": round(statistics.stdev(row_b_means), 4)
-            if len(row_b_means) >= 2
+            if len(row_b_means) >= sd_length
             else 0.0,
             "delta": overall_delta,
             "wilcoxon_p": wilcoxon_p,
         },
         "statements": statements_summary,
-        "preferences": _distribution(
-            [r["preference"].strip() for r in rows], PREFERENCE_OPTIONS
-        ),
+        "preferences": _distribution([r["preference"].strip() for r in rows], PREFERENCE_OPTIONS),
         "profile": {
             "search_freq": _distribution(
                 [r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS
@@ -463,11 +460,13 @@ def evaluate(path: Path) -> dict:
 # =========================== route Flask ===========================
 @app.get("/")
 def index():
+    """Get index html."""
     return render_template("index.html")
 
 
 @app.get("/api/search")
 def api_search():
+    """Set search api."""
     query = request.args.get("q", "").strip()
     b_method = request.args.get("b", DEFAULT_B_METHOD).strip()
     if b_method not in B_METHODS:
@@ -497,6 +496,7 @@ def api_search():
 
 @app.get("/api/queries")
 def api_queries():
+    """Set api queries."""
     # metadata yang dibutuhin UI kuesioner
     return jsonify(
         {
@@ -518,6 +518,7 @@ def api_queries():
 
 @app.get("/api/lists")
 def api_lists():
+    """Set api lists."""
     query_id = request.args.get("qid", "").strip()
     b_method = request.args.get("b", DEFAULT_B_METHOD).strip()
     if b_method not in B_METHODS:
@@ -536,6 +537,7 @@ def api_lists():
 
 @app.post("/api/questionnaire")
 def api_questionnaire():
+    """Set api questionare."""
     payload = request.get_json(silent=True) or {}
 
     name = str(payload.get("respondent_name", "")).strip()
@@ -603,13 +605,12 @@ def api_questionnaire():
 
         new_count = count_respondents()
 
-    return jsonify(
-        {"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count}
-    )
+    return jsonify({"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count})
 
 
 @app.get("/api/eval")
 def api_eval():
+    """Set api eveluation."""
     with _csv_lock:
         report = evaluate(RESPONSES_PATH)
     return jsonify(report)
@@ -617,6 +618,7 @@ def api_eval():
 
 @app.get("/admin/download/questionnaire")
 def admin_download():
+    """Download respond."""
     # endpoint download CSV, dilindungi ADMIN_KEY
     key = os.environ.get("ADMIN_KEY", "")
     if not key or request.args.get("key") != key:
@@ -628,14 +630,13 @@ def admin_download():
     return Response(
         RESPONSES_PATH.read_text(encoding="utf-8-sig"),
         mimetype="text/csv",
-        headers={
-            "Content-Disposition": "attachment; filename=questionnaire_responses.csv"
-        },
+        headers={"Content-Disposition": "attachment; filename=questionnaire_responses.csv"},
     )
 
 
 @app.get("/health")
 def health():
+    """Check api healyh."""
     # dipakai buat ngecek engine udah siap atau belum
     engine = get_engine()
     ready = engine.init()

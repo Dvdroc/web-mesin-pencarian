@@ -31,7 +31,7 @@ except ImportError:  # scipy belum tentu ada, jadi jangan bikin server gagal sta
 # --- path & setting dasar ---
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = PROJECT_ROOT / "resources"
 QUERIES_PATH = DATA_DIR / "eval_queries.json"
 RESPONSES_PATH = DATA_DIR / "questionnaire_responses.csv"
 TARGET_RESPONDENTS = 20

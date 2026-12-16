@@ -26,6 +26,7 @@ data/papers.csv
 judgments.csv
 preferensi.csv
 data/questionnaire_responses.csv
+data/questionnaire_responses*.csv
 
 # Helper lokal (online/tunnel/wifi/status) - tidak perlu di-commit
 online.bat

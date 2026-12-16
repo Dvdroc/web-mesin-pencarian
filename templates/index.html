@@ -217,6 +217,11 @@
           <option value="10">Top 10</option>
           <option value="20">Top 20</option>
         </select>
+        <select id="b-method" title="Metode Daftar B">
+          <option value="cosine">B: Cosine Similarity</option>
+          <option value="bm25f" selected>B: BM25F</option>
+          <option value="bm25_okapi">B: BM25 Okapi</option>
+        </select>
         <button class="btn-primary" id="search-btn" type="submit">Cari</button>
       </form>
       <div class="chips">
@@ -241,6 +246,12 @@
         <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
           <label for="survey-query" style="font-size:.9rem; font-weight:600;">Topik / Query:</label>
           <select id="survey-query" onchange="renderSurveyQuery()" style="padding:.45rem .7rem; border:1px solid var(--line); border-radius:6px;"></select>
+          <label for="survey-b" style="font-size:.9rem; font-weight:600;">Metode B:</label>
+          <select id="survey-b" onchange="renderSurveyQuery()" style="padding:.45rem .7rem; border:1px solid var(--line); border-radius:6px;">
+            <option value="cosine">Cosine Similarity</option>
+            <option value="bm25f" selected>BM25F</option>
+            <option value="bm25_okapi">BM25 Okapi</option>
+          </select>
           <button type="button" class="btn" onclick="window.print()">Cetak / PDF</button>
         </div>
       </div>
@@ -285,6 +296,7 @@
 
         <div class="page-break-print">
           <div class="sec-title">Penilaian Daftar B</div>
+          <div class="meta" id="b-method-label" style="margin:-.2rem 0 .5rem;">Metode: BM25F</div>
           <div id="list-b-meta" class="query-meta-box"></div>
           <ol id="list-b-items" class="snippet-list"></ol>
 
@@ -355,6 +367,20 @@
     </div>
 
     <div class="card">
+      <h3 style="margin-top:0;">Perbandingan Metode Daftar B</h3>
+      <div class="meta" style="margin-bottom:.4rem;">
+        Bandingkan performa tiap metode Daftar B (Cosine Similarity, BM25F, BM25 Okapi).
+        <strong>Mean B</strong> lebih tinggi = metode lebih membantu responden.
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Metode B</th><th>N</th><th>Mean A</th><th>Mean B</th><th>Delta (B-A)</th><th>Pilih A</th><th>Pilih B</th><th>Seri/Lain</th></tr></thead>
+          <tbody id="eval-method-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
       <h3 style="margin-top:0;">Ringkasan Per Query &amp; Alasan Responden (Q6)</h3>
       <div style="overflow-x:auto;">
         <table>
@@ -369,6 +395,11 @@
 
 <script>
 let surveyMeta = null;
+const B_METHOD_LABELS = {
+  cosine: 'Cosine Similarity',
+  bm25f: 'BM25F',
+  bm25_okapi: 'BM25 Okapi',
+};
 let currentLists = null;
 
 // escape karakter biar aman ditampilin di HTML
@@ -413,6 +444,7 @@ function resultCard(r) {
 async function runSearch() {
   const q = document.getElementById('q').value;
   const k = document.getElementById('k').value;
+  const bMethod = document.getElementById('b-method').value;
   const status = document.getElementById('search-status');
   const box = document.getElementById('search-results');
   const btn = document.getElementById('search-btn');
@@ -424,7 +456,7 @@ async function runSearch() {
   box.innerHTML = '';
 
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&k=${encodeURIComponent(k)}`);
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&k=${encodeURIComponent(k)}&b=${encodeURIComponent(bMethod)}`);
     const data = await res.json();
 
     if (data.engine_error) {
@@ -432,7 +464,8 @@ async function runSearch() {
       return;
     }
 
-    status.textContent = `Menampilkan ${data.count_a} hasil Daftar A dan ${data.count_b} hasil Daftar B untuk "${data.query}".`;
+    const bLabel = B_METHOD_LABELS[data.b_method] || data.b_method;
+    status.textContent = `Menampilkan ${data.count_a} hasil Daftar A dan ${data.count_b} hasil Daftar B (${bLabel}) untuk "${data.query}".`;
     const a = data.list_a.length ? data.list_a.map(resultCard).join('') : '<div class="notice">Tidak ada hasil pada Daftar A.</div>';
     const b = data.list_b.length ? data.list_b.map(resultCard).join('') : '<div class="notice">Tidak ada hasil pada Daftar B.</div>';
     box.innerHTML = `
@@ -441,7 +474,7 @@ async function runSearch() {
         ${a}
       </div>
       <div class="list-col">
-        <h3><span class="badge badge-b">Daftar B</span> BM25F Multi-field</h3>
+        <h3><span class="badge badge-b">Daftar B</span> ${esc(bLabel)}</h3>
         ${b}
       </div>
     `;
@@ -502,10 +535,11 @@ function renderSnippetList(metaId, listId, query, items) {
 async function renderSurveyQuery() {
   if (!surveyMeta) return;
   const qid = document.getElementById('survey-query').value;
+  const bMethod = document.getElementById('survey-b').value;
   const metaBox = document.getElementById('survey-msg');
   if (!qid) return;
   metaBox.innerHTML = '';
-  const res = await fetch(`/api/lists?qid=${encodeURIComponent(qid)}`);
+  const res = await fetch(`/api/lists?qid=${encodeURIComponent(qid)}&b=${encodeURIComponent(bMethod)}`);
   const data = await res.json();
   if (!res.ok) {
     metaBox.innerHTML = `<div class="notice err">Gagal memuat daftar: ${esc(data.error || 'unknown')}</div>`;
@@ -514,6 +548,9 @@ async function renderSurveyQuery() {
     return;
   }
   currentLists = data;
+  const usedMethod = data.b_method || bMethod;
+  document.getElementById('b-method-label').textContent =
+    'Metode: ' + (B_METHOD_LABELS[usedMethod] || usedMethod);
   renderSnippetList('list-a-meta', 'list-a-items', data, data.list_a);
   renderSnippetList('list-b-meta', 'list-b-items', data, data.list_b);
 }
@@ -563,6 +600,7 @@ async function submitQuestionnaire() {
       body: JSON.stringify({
         respondent_name: name,
         query_id: qid,
+        method_b: document.getElementById('survey-b').value,
         search_freq: freq,
         topic_familiarity: fam,
         a_ratings: aRatings,
@@ -651,6 +689,16 @@ async function loadEval() {
   document.getElementById('eval-prof-tbody').innerHTML = profRows.map(([l, c, p]) => `
     <tr><td>${esc(l)}</td><td>${c}</td><td>${fmt(p, 1)}%</td></tr>
   `).join('');
+
+  const methodRows = data.per_method || [];
+  document.getElementById('eval-method-tbody').innerHTML = methodRows.length ? methodRows.map(m => `
+    <tr>
+      <td><strong>${esc(m.label)}</strong></td><td>${m.n_responses}</td>
+      <td>${fmt(m.mean_a)}</td><td>${fmt(m.mean_b)}</td>
+      <td><strong>${m.delta !== null ? (m.delta >= 0 ? '+' : '') + fmt(m.delta) : '-'}</strong></td>
+      <td>${m.pref_a}</td><td>${m.pref_b}</td><td>${m.pref_tie}</td>
+    </tr>
+  `).join('') : '<tr><td colspan="8">Belum ada data metode.</td></tr>';
 
   document.getElementById('eval-q-tbody').innerHTML = data.per_query.length ? data.per_query.map(q => `
     <tr>

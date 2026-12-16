@@ -1,12 +1,12 @@
 """Server web buat mesin pencari makalah + kuesioner evaluasi A/B.
 
-Cara jalanin:
-    python webapp.py
+Cara jalanin (dari folder root project):
+    python mesin_pencarian/webapp.py
 terus buka http://127.0.0.1:5000
 
 Catatan metode:
 - Daftar A = TF-IDF cosine (abstrak saja)
-- Daftar B = cosine multi-field (judul + abstrak + penulis)
+- Daftar B = bisa dipilih: Cosine Similarity / BM25F / BM25 Okapi
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from mesin_pencarian.webapp_engine import get_engine
+from webapp_engine import get_engine
 
 try:
     from scipy.stats import wilcoxon
@@ -31,7 +31,8 @@ except ImportError:  # scipy belum tentu ada, jadi jangan bikin server gagal sta
 
 # --- path & setting dasar ---
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+PROJECT_ROOT = BASE_DIR.parent
+DATA_DIR = PROJECT_ROOT / "data"
 QUERIES_PATH = DATA_DIR / "eval_queries.json"
 RESPONSES_PATH = DATA_DIR / "questionnaire_responses.csv"
 TARGET_RESPONDENTS = 20
@@ -59,6 +60,14 @@ PREFERENCE_OPTIONS = (
 )
 LIKERT_OPTIONS = ("1", "2", "3", "4", "5", "TM")
 
+# metode yang bisa dipilih buat Daftar B
+B_METHODS = {
+    "cosine": "Cosine Similarity",
+    "bm25f": "BM25F",
+    "bm25_okapi": "BM25 Okapi",
+}
+DEFAULT_B_METHOD = "bm25f"
+
 # 6 pernyataan yang dinilai responden buat tiap daftar
 QUESTIONNAIRE_STATEMENTS = (
     ("s1", "Makalah pada peringkat pertama sesuai dengan maksud pencarian."),
@@ -78,6 +87,7 @@ CSV_HEADER = [
     "respondent_name",
     "query_id",
     "query_text",
+    "method_b",
     "search_freq",
     "topic_familiarity",
     "a_s1",
@@ -97,7 +107,7 @@ CSV_HEADER = [
     "timestamp",
 ]
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder=str(PROJECT_ROOT / "templates"))
 app.secret_key = os.environ.get("SECRET_KEY", "dev-mesin-pencarian")
 
 # lock ini penting biar nulis CSV gak tabrakan kalau ada beberapa responden sekaligus
@@ -108,7 +118,6 @@ _list_cache: dict[str, dict] = {}
 
 # =========================== fungsi bantu ===========================
 def load_queries() -> list[dict]:
-    """Load user queries from ui."""
     # baca daftar query dari JSON; kalau belum ada, balikin list kosong
     if QUERIES_PATH.exists():
         return json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
@@ -116,7 +125,6 @@ def load_queries() -> list[dict]:
 
 
 def queries_by_id() -> dict[str, dict]:
-    """Sort user queries by ID."""
     # index query biar gampang dicari berdasarkan query_id
     return {q["query_id"]: q for q in load_queries()}
 
@@ -149,7 +157,6 @@ def _dedupe_rows(rows: list[dict]) -> list[dict]:
 
 
 def count_respondents() -> int:
-    """Count total respondent."""
     # jumlah jawaban unik (duplikat sudah dibuang)
     return len(_dedupe_rows(_read_rows()))
 
@@ -164,25 +171,30 @@ def _next_respondent_id(rows: list[dict]) -> str:
     return f"R{max_id + 1:03d}"
 
 
-def compute_lists(query: dict, k: int = 5) -> dict:
+def compute_lists(query: dict, k: int = 5, b_method: str = DEFAULT_B_METHOD) -> dict:
     """Hitung top-k Daftar A & B buat satu query (hasilnya di-cache)."""
     query_id = query["query_id"]
-    if query_id in _list_cache:
-        return _list_cache[query_id]
+    if b_method not in B_METHODS:
+        b_method = DEFAULT_B_METHOD
+
+    cache_key = (query_id, b_method)
+    if cache_key in _list_cache:
+        return _list_cache[cache_key]
 
     engine = get_engine()
     list_a = engine.search_a(query["query_text"], k=k)
-    list_b = engine.search_b(query["query_text"], k=k)
+    list_b = engine.search_b_method(query["query_text"], b_method, k=k)
 
     payload = {
         "query_id": query_id,
         "query_text": query["query_text"],
         "intent": query.get("intent", ""),
+        "b_method": b_method,
         "list_a": list_a,
         "list_b": list_b,
         "engine_error": engine.error,
     }
-    _list_cache[query_id] = payload
+    _list_cache[cache_key] = payload
     return payload
 
 
@@ -196,13 +208,11 @@ def _summarize_likert(values: list[str]) -> dict:
         # semua jawaban TM / kosong
         return {"tm_count": tm_count, "mean": None, "sd": None, "agree_pct": None}
 
-    sd_length = 2
-    agree_pct_length = 4
     return {
         "tm_count": tm_count,
         "mean": round(sum(nums) / len(nums), 4),
-        "sd": round(statistics.stdev(nums), 4) if len(nums) >= sd_length else 0.0,
-        "agree_pct": round(100.0 * sum(1 for x in nums if x >= agree_pct_length) / len(nums), 2),
+        "sd": round(statistics.stdev(nums), 4) if len(nums) >= 2 else 0.0,
+        "agree_pct": round(100.0 * sum(1 for x in nums if x >= 4) / len(nums), 2),
     }
 
 
@@ -242,6 +252,7 @@ def evaluate(path: Path) -> dict:
             "topic_familiarity": _distribution([], FAMILIARITY_OPTIONS),
         },
         "per_query": [],
+        "per_method": [],
         "reasons": [],
     }
 
@@ -266,6 +277,11 @@ def evaluate(path: Path) -> dict:
     for key, text in QUESTIONNAIRE_STATEMENTS:
         sa = _summarize_likert([r[f"a_{key}"].strip() for r in rows])
         sb = _summarize_likert([r[f"b_{key}"].strip() for r in rows])
+        delta = (
+            round(sb["mean"] - sa["mean"], 4)
+            if sa["mean"] is not None and sb["mean"] is not None
+            else None
+        )
         statements_summary.append(
             {
                 "key": key,
@@ -278,11 +294,7 @@ def evaluate(path: Path) -> dict:
                 "sd_b": sb["sd"],
                 "agree_pct_b": sb["agree_pct"],
                 "tm_b": sb["tm_count"],
-                "delta": (
-                    round(sb["mean"] - sa["mean"], 4)
-                    if sa["mean"] is not None and sb["mean"] is not None
-                    else None
-                ),
+                "delta": delta,
             }
         )
 
@@ -292,14 +304,19 @@ def evaluate(path: Path) -> dict:
     paired_a: list[float] = []
     paired_b: list[float] = []
     by_query: dict[str, list] = defaultdict(list)
+    by_method: dict[str, list] = defaultdict(list)
     reasons = []
 
     for row in rows:
         a_nums = [
-            int(row[f"a_{k}"]) for k in keys if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"a_{k}"])
+            for k in keys
+            if row[f"a_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
         b_nums = [
-            int(row[f"b_{k}"]) for k in keys if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
+            int(row[f"b_{k}"])
+            for k in keys
+            if row[f"b_{k}"].strip() in ("1", "2", "3", "4", "5")
         ]
 
         a_mean = (sum(a_nums) / len(a_nums)) if a_nums else None
@@ -314,6 +331,8 @@ def evaluate(path: Path) -> dict:
             paired_b.append(b_mean)
 
         by_query[row["query_id"].strip()].append((row, a_mean, b_mean))
+        method_key = (row.get("method_b") or "unknown").strip().lower()
+        by_method[method_key].append((row, a_mean, b_mean))
 
         reason = (row.get("reason") or "").strip()
         if reason:
@@ -328,8 +347,23 @@ def evaluate(path: Path) -> dict:
 
     mean_a = round(sum(row_a_means) / len(row_a_means), 4) if row_a_means else None
     mean_b = round(sum(row_b_means) / len(row_b_means), 4) if row_b_means else None
+    overall_delta = (
+        round(mean_b - mean_a, 4)
+        if mean_a is not None and mean_b is not None
+        else None
+    )
 
     # uji Wilcoxon cuma bisa kalau ada >=2 pasangan & ada beda skor
+    wilcoxon_p = None
+    if (
+        wilcoxon is not None
+        and len(paired_a) >= 2
+        and any(abs(b - a) > 1e-12 for a, b in zip(paired_a, paired_b))
+    ):
+        try:
+            wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
+        except ValueError:
+            wilcoxon_p = None
 
     # ringkasan per query
     per_query = []
@@ -355,9 +389,42 @@ def evaluate(path: Path) -> dict:
             }
         )
 
+    # perbandingan antar metode Daftar B (cosine / bm25f / bm25_okapi)
+    per_method = []
+    ordered_methods = list(B_METHODS.keys())
+    for method_key in sorted(
+        by_method, key=lambda m: ordered_methods.index(m) if m in ordered_methods else 999
+    ):
+        items = by_method[method_key]
+        qa = [a for _, a, _ in items if a is not None]
+        qb = [b for _, _, b in items if b is not None]
+        prefs = Counter(r["preference"].strip() for r, _, _ in items)
+
+        mean_b_method = round(sum(qb) / len(qb), 4) if qb else None
+        mean_a_method = round(sum(qa) / len(qa), 4) if qa else None
+        delta_method = (
+            round(mean_b_method - mean_a_method, 4)
+            if mean_b_method is not None and mean_a_method is not None
+            else None
+        )
+
+        per_method.append(
+            {
+                "method": method_key,
+                "label": B_METHODS.get(method_key, method_key),
+                "n_responses": len(items),
+                "mean_a": mean_a_method,
+                "mean_b": mean_b_method,
+                "delta": delta_method,
+                "pref_a": prefs["Daftar A"],
+                "pref_b": prefs["Daftar B"],
+                "pref_tie": prefs["Keduanya sama membantu"]
+                + prefs["Keduanya kurang membantu"]
+                + prefs["Tidak dapat menilai"],
+            }
+        )
+
     # Di sini "responden" = "jawaban unik" (duplikat sudah dibuang).
-    sd_length = 2
-    wilcoxon_p = wilxocon_test(paired_a, paired_b)
     return {
         "n_responses": len(rows),
         "n_respondents": len(rows),
@@ -366,19 +433,19 @@ def evaluate(path: Path) -> dict:
         "overall": {
             "mean_a": mean_a,
             "sd_a": round(statistics.stdev(row_a_means), 4)
-            if len(row_a_means) >= sd_length
+            if len(row_a_means) >= 2
             else 0.0,
             "mean_b": mean_b,
             "sd_b": round(statistics.stdev(row_b_means), 4)
-            if len(row_b_means) >= sd_length
+            if len(row_b_means) >= 2
             else 0.0,
-            "delta": round(mean_b - mean_a, 4)
-            if mean_a is not None and mean_b is not None
-            else None,
+            "delta": overall_delta,
             "wilcoxon_p": wilcoxon_p,
         },
         "statements": statements_summary,
-        "preferences": _distribution([r["preference"].strip() for r in rows], PREFERENCE_OPTIONS),
+        "preferences": _distribution(
+            [r["preference"].strip() for r in rows], PREFERENCE_OPTIONS
+        ),
         "profile": {
             "search_freq": _distribution(
                 [r["search_freq"].strip() for r in rows], SEARCH_FREQ_OPTIONS
@@ -388,39 +455,24 @@ def evaluate(path: Path) -> dict:
             ),
         },
         "per_query": per_query,
+        "per_method": per_method,
         "reasons": reasons,
     }
-
-
-def wilxocon_test(paired_a, paired_b):
-    """Wilxocon test."""
-    wilcoxon_p = None
-    paired_a_length = 2
-    b_a_total = 1e-12
-    if (
-        wilcoxon is not None
-        and len(paired_a) >= paired_a_length
-        and any(abs(b - a) > b_a_total - 12 for a, b in zip(paired_a, paired_b, strict=False))
-    ):
-        try:
-            wilcoxon_p = round(float(wilcoxon(paired_b, paired_a).pvalue), 4)
-        except ValueError:
-            wilcoxon_p = None
-
-    return wilcoxon_p
 
 
 # =========================== route Flask ===========================
 @app.get("/")
 def index():
-    """Get index.html."""
     return render_template("index.html")
 
 
 @app.get("/api/search")
 def api_search():
-    """Set API for search."""
     query = request.args.get("q", "").strip()
+    b_method = request.args.get("b", DEFAULT_B_METHOD).strip()
+    if b_method not in B_METHODS:
+        b_method = DEFAULT_B_METHOD
+
     try:
         k = max(1, min(50, int(request.args.get("k", "5"))))
     except ValueError:
@@ -428,11 +480,12 @@ def api_search():
 
     engine = get_engine()
     list_a = engine.search_a(query, k=k) if query else []
-    list_b = engine.search_b(query, k=k) if query else []
+    list_b = engine.search_b_method(query, b_method, k=k) if query else []
 
     return jsonify(
         {
             "query": query,
+            "b_method": b_method,
             "count_a": len(list_a),
             "count_b": len(list_b),
             "list_a": list_a,
@@ -444,7 +497,6 @@ def api_search():
 
 @app.get("/api/queries")
 def api_queries():
-    """Set API for user queries."""
     # metadata yang dibutuhin UI kuesioner
     return jsonify(
         {
@@ -455,6 +507,8 @@ def api_queries():
                 "topic_familiarity": list(FAMILIARITY_OPTIONS),
                 "preference": list(PREFERENCE_OPTIONS),
                 "likert": list(LIKERT_OPTIONS),
+                "b_methods": B_METHODS,
+                "default_b_method": DEFAULT_B_METHOD,
             },
             "n_respondents": count_respondents(),
             "target_respondents": TARGET_RESPONDENTS,
@@ -464,13 +518,16 @@ def api_queries():
 
 @app.get("/api/lists")
 def api_lists():
-    """Set API for query list."""
     query_id = request.args.get("qid", "").strip()
+    b_method = request.args.get("b", DEFAULT_B_METHOD).strip()
+    if b_method not in B_METHODS:
+        b_method = DEFAULT_B_METHOD
+
     query = queries_by_id().get(query_id)
     if not query:
         return jsonify({"error": "Query tidak ditemukan."}), 404
 
-    payload = compute_lists(query)
+    payload = compute_lists(query, b_method=b_method)
     if payload.get("engine_error"):
         return jsonify({"error": payload["engine_error"], **payload}), 503
 
@@ -479,11 +536,13 @@ def api_lists():
 
 @app.post("/api/questionnaire")
 def api_questionnaire():
-    """Set API for questionare."""
     payload = request.get_json(silent=True) or {}
 
     name = str(payload.get("respondent_name", "")).strip()
     query_id = str(payload.get("query_id", "")).strip()
+    method_b = str(payload.get("method_b", DEFAULT_B_METHOD)).strip()
+    if method_b not in B_METHODS:
+        method_b = DEFAULT_B_METHOD
     search_freq = str(payload.get("search_freq", "")).strip()
     familiarity = str(payload.get("topic_familiarity", "")).strip()
     preference = str(payload.get("preference", "")).strip()
@@ -531,6 +590,7 @@ def api_questionnaire():
                     name,
                     query_id,
                     queries[query_id]["query_text"],
+                    method_b,
                     search_freq,
                     familiarity,
                     *a_values,
@@ -543,12 +603,13 @@ def api_questionnaire():
 
         new_count = count_respondents()
 
-    return jsonify({"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count})
+    return jsonify(
+        {"status": "saved", "respondent_id": respondent_id, "n_respondents": new_count}
+    )
 
 
 @app.get("/api/eval")
 def api_eval():
-    """Set API for evaluation."""
     with _csv_lock:
         report = evaluate(RESPONSES_PATH)
     return jsonify(report)
@@ -556,7 +617,6 @@ def api_eval():
 
 @app.get("/admin/download/questionnaire")
 def admin_download():
-    """Download respondent answer."""
     # endpoint download CSV, dilindungi ADMIN_KEY
     key = os.environ.get("ADMIN_KEY", "")
     if not key or request.args.get("key") != key:
@@ -568,13 +628,14 @@ def admin_download():
     return Response(
         RESPONSES_PATH.read_text(encoding="utf-8-sig"),
         mimetype="text/csv",
-        headers={"Content-Disposition": "attachment; filename=questionnaire_responses.csv"},
+        headers={
+            "Content-Disposition": "attachment; filename=questionnaire_responses.csv"
+        },
     )
 
 
 @app.get("/health")
 def health():
-    """Check web health."""
     # dipakai buat ngecek engine udah siap atau belum
     engine = get_engine()
     ready = engine.init()

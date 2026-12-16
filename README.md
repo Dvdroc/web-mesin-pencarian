@@ -4,7 +4,7 @@ Aplikasi web (Python / Flask) untuk mencari makalah ilmiah dan mengevaluasi hasi
 pencarian lewat **kuesioner A/B minimal 20 responden**, mengikuti template dosen.
 
 - **Daftar A** = TF-IDF cosine pada **abstrak** saja (baseline).
-- **Daftar B** = **BM25F multi-field** (judul + abstrak + penulis + tahun).
+- **Daftar B** bisa dipilih: **Cosine Similarity, BM25F, atau BM25 Okapi** (default BM25F).
 - Query memakai **WordNet synonym expansion** (dari `preprocessing.py`).
 - Tiap judul hasil punya **link Google Scholar** (dataset NIPS tidak menyimpan URL).
 - Jawaban **duplikat** (nama + query sama) otomatis diabaikan saat evaluasi.
@@ -15,8 +15,8 @@ pencarian lewat **kuesioner A/B minimal 20 responden**, mengikuti template dosen
 
 | File / folder | Fungsi |
 |---|---|
-| `webapp.py` | Server Flask: pencarian, kuesioner, evaluasi, simpan jawaban |
-| `webapp_engine.py` | Adapter ke `mesin_pencarian/`: Daftar A (TF-IDF) & Daftar B (BM25F) |
+| `mesin_pencarian/webapp.py` | Server Flask: pencarian, kuesioner, evaluasi, simpan jawaban |
+| `mesin_pencarian/webapp_engine.py` | Adapter engine: Daftar A (TF-IDF) & Daftar B (Cosine/BM25F/BM25 Okapi) |
 | `templates/index.html` | Tampilan UI 3 tab (tanpa framework JS) |
 | `mesin_pencarian/` | Engine IR: `preprocessing.py`, `cosine_similarity.py`, `bm25_okapi.py`, `bm25f.py`, `constant.py`, `main.py`, `windows_ui.py` |
 | `data/eval_queries.json` | 5 topik/query uji (`Q01`–`Q05`) |
@@ -47,8 +47,10 @@ Atau pakai `.venv` yang sudah ada:
 
 ## 3. Jalankan web
 
+Jalankan **dari folder root project** (penting, karena path dataset relatif):
+
 ```powershell
-.venv\Scripts\python.exe webapp.py
+.venv\Scripts\python.exe mesin_pencarian\webapp.py
 ```
 
 Buka **http://127.0.0.1:5000**.
@@ -64,7 +66,8 @@ Saat pertama kali dipakai, engine mengunduh dataset **NIPS Papers** dari Kaggle
 ### Tab 1 — Pencarian Makalah
 1. Ketik query (mis. `deep learning image classification`).
 2. Pilih jumlah hasil (Top 5 / 10 / 20), klik **Cari**.
-3. Hasil **Daftar A** (TF-IDF) dan **Daftar B** (BM25F) tampil berdampingan.
+3. Hasil **Daftar A** (TF-IDF) dan **Daftar B** tampil berdampingan.
+   **Daftar B bisa dipilih**: Cosine Similarity, BM25F, atau BM25 Okapi.
 4. Klik judul untuk membuka **Google Scholar** (link pencarian makalah).
 
 ### Tab 2 — Kuesioner Evaluasi (20 responden)
@@ -72,16 +75,18 @@ Saat pertama kali dipakai, engine mengunduh dataset **NIPS Papers** dari Kaggle
 2. Pilih **Topik / Query** (`Q01`–`Q05`).
 3. Jawab **Q1** (frekuensi mencari) dan **Q2** (familiaritas topik).
 4. Nilai **Daftar A** (6 pernyataan, skala `1–5` atau `TM`).
-5. Nilai **Daftar B** (6 pernyataan, skala `1–5` atau `TM`).
-6. Jawab **Q5** (daftar mana yang lebih membantu) dan **Q6** (alasan, opsional).
-7. Klik **Simpan Jawaban Kuesioner**. Progress bar menuju target 20 responden.
+5. Pilih **Metode B** (Cosine Similarity / BM25F / BM25 Okapi).
+6. Nilai **Daftar B** (6 pernyataan, skala `1–5` atau `TM`).
+7. Jawab **Q5** (daftar mana yang lebih membantu) dan **Q6** (alasan, opsional).
+8. Klik **Simpan Jawaban Kuesioner**. Progress bar menuju target 20 responden.
 
 Tombol **Cetak / PDF** tersedia untuk versi cetak (2 halaman).
 
 ### Tab 3 — Hasil Evaluasi
 Menampilkan: jumlah responden (jawaban unik), mean/SD, `% Setuju`, jumlah `TM`,
 **Delta (B − A)**, uji **Wilcoxon**, distribusi preferensi, profil responden,
-ringkasan per query, dan alasan Q6. Tab ini **auto-refresh tiap 5 detik**.
+**perbandingan antar metode Daftar B** (Cosine/BM25F/BM25 Okapi), ringkasan per query,
+dan alasan Q6. Tab ini **auto-refresh tiap 5 detik**.
 
 ---
 
@@ -118,14 +123,14 @@ Edit `data/eval_queries.json`:
 - Unduh lewat web (set `ADMIN_KEY` dulu):
 
 ```powershell
-$env:ADMIN_KEY="rahasia"; .venv\Scripts\python.exe webapp.py
+$env:ADMIN_KEY="rahasia"; .venv\Scripts\python.exe mesin_pencarian\webapp.py
 ```
 
 lalu buka `/admin/download/questionnaire?key=rahasia`.
 
 Kolom CSV:
 ```
-respondent_id, respondent_name, query_id, query_text, search_freq,
+respondent_id, respondent_name, query_id, query_text, method_b, search_freq,
 topic_familiarity, a_s1..a_s6, b_s1..b_s6, preference, reason, timestamp
 ```
 
@@ -148,7 +153,7 @@ Salin URL `https://xxxx.trycloudflare.com` yang muncul. Catatan:
 Alternatif satu Wi-Fi (tanpa internet):
 
 ```powershell
-$env:HOST="0.0.0.0"; .venv\Scripts\python.exe webapp.py
+$env:HOST="0.0.0.0"; .venv\Scripts\python.exe mesin_pencarian\webapp.py
 ```
 
 Bagikan `http://<IP-LOKAL>:5000`.
@@ -168,7 +173,7 @@ uv run python main.py
 
 | Masalah | Solusi |
 |---|---|
-| `ModuleNotFoundError: No module named 'flask'` | Jalankan `.venv\Scripts\python.exe webapp.py`, bukan `py` global |
+| `ModuleNotFoundError: No module named 'flask'` | Jalankan `.venv\Scripts\python.exe mesin_pencarian\webapp.py` dari root project, bukan `py` global |
 | `output_dir is not empty` saat unduh dataset | Unduhan parsial; jalankan ulang (preprocessing sudah `force_download`) |
 | Hasil pencarian kosong | Pastikan `processed_data.parquet` & `merged_data.parquet` sudah ada |
 | Cloudflare `status 429` | Batas sementara Quick Tunnel; tunggu beberapa menit lalu coba lagi |
@@ -179,7 +184,8 @@ uv run python main.py
 
 ## 11. Catatan desain
 
-- Responden menilai **dua daftar** atas query yang sama; A = TF-IDF abstrak, B = BM25F.
+- Responden menilai **dua daftar** atas query yang sama; A = TF-IDF abstrak,
+  B = metode yang dipilih (Cosine Similarity / BM25F / BM25 Okapi).
 - Query memakai **WordNet synonym expansion** dari `preprocessing.py`.
 - Kartu hasil punya micro-interactions (hover, fade-in, loading state) dan responsif di HP.
 - Satu baris = satu jawaban; jumlah responden dihitung dari jawaban unik.
